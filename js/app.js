@@ -71,7 +71,19 @@
     el.innerHTML = '<span class="' + dotClass + '"></span>' + escapeHtml(label);
   }
 
+  var isSavingDb = false;
+
   async function runDbTask(taskFn, successMsg) {
+    if (isSavingDb) {
+      showToast('กำลังบันทึกข้อมูลอยู่ กรุณารอสักครู่...');
+      return;
+    }
+    isSavingDb = true;
+    var saveRollBtn = $('btn-save-rollcall');
+    var modalSubmit = document.querySelector('#modal-body button[type="submit"]');
+    if (saveRollBtn) saveRollBtn.disabled = true;
+    if (modalSubmit) modalSubmit.disabled = true;
+
     setSyncState('saving');
     try {
       var res = await taskFn();
@@ -83,6 +95,10 @@
       setSyncState('error', 'บันทึกไม่สำเร็จ');
       showToast('เกิดข้อผิดพลาด: ' + (err.message || err));
       throw err;
+    } finally {
+      isSavingDb = false;
+      if (saveRollBtn) saveRollBtn.disabled = false;
+      if (modalSubmit) modalSubmit.disabled = false;
     }
   }
 

@@ -289,96 +289,123 @@
     }
   }
 
+  var workspaceLoadInFlight = {};
+
+  async function selectAllRows(buildQueryFn, pageSize) {
+    var limit = pageSize || 1000;
+    var all = [];
+    for (var page = 0; page < 50; page++) {
+      var from = page * limit;
+      var to = from + limit - 1;
+      var res = await buildQueryFn().range(from, to);
+      if (res.error) throw new Error(res.error.message);
+      var rows = res.data || [];
+      all = all.concat(rows);
+      if (rows.length < limit) break;
+    }
+    return all;
+  }
+
   async function loadWorkspace(userId) {
-    var sb = getClient();
-    var Core = root.AttendanceApp.Core;
-    var Seed = root.AttendanceApp.Seed;
-
-    var results = await Promise.all([
-      sb.from('teacher_settings').select('*').eq('teacher_id', userId).maybeSingle(),
-      sb.from('courses').select('*').eq('teacher_id', userId).order('created_at', { ascending: true }),
-      sb.from('students').select('*').eq('teacher_id', userId).order('student_no', { ascending: true }),
-      sb.from('timetable_slots').select('*').eq('teacher_id', userId),
-      sb.from('attendance_sessions').select('*').eq('teacher_id', userId).order('session_date', { ascending: true }),
-      sb.from('attendance_records').select('*').eq('teacher_id', userId)
-    ]);
-
-    for (var i = 0; i < results.length; i++) {
-      if (results[i].error) throw new Error(results[i].error.message);
+    if (workspaceLoadInFlight[userId]) {
+      return workspaceLoadInFlight[userId];
     }
 
-    var settingsRow = results[0].data;
-    if (!settingsRow) {
-      var seeded = Seed.createSeedState();
-      await insertFullStateRows(userId, seeded);
-      return seeded;
+    workspaceLoadInFlight[userId] = (async function () {
+      var sb = getClient();
+      var Core = root.AttendanceApp.Core;
+      var Seed = root.AttendanceApp.Seed;
+
+      var results = await Promise.all([
+        sb.from('teacher_settings').select('*').eq('teacher_id', userId).maybeSingle(),
+        selectAllRows(function () { return sb.from('courses').select('*').eq('teacher_id', userId).order('created_at', { ascending: true }); }),
+        selectAllRows(function () { return sb.from('students').select('*').eq('teacher_id', userId).order('student_no', { ascending: true }); }),
+        selectAllRows(function () { return sb.from('timetable_slots').select('*').eq('teacher_id', userId).order('day_of_week', { ascending: true }); }),
+        selectAllRows(function () { return sb.from('attendance_sessions').select('*').eq('teacher_id', userId).order('session_date', { ascending: true }); }),
+        selectAllRows(function () { return sb.from('attendance_records').select('*').eq('teacher_id', userId).order('id', { ascending: true }); })
+      ]);
+
+      if (results[0].error) throw new Error(results[0].error.message);
+
+      var settingsRow = results[0].data;
+      if (!settingsRow) {
+        var seeded = Seed.createSeedState();
+        await insertFullStateRows(userId, seeded);
+        return seeded;
+      }
+
+      var recordsBySession = {};
+      (results[5] || []).forEach(function (r) {
+        if (!recordsBySession[r.session_id]) recordsBySession[r.session_id] = {};
+        recordsBySession[r.session_id][r.student_id] = {
+          status: r.status,
+          note: r.note || ''
+        };
+      });
+
+      return Core.createEmptyState({
+        settings: {
+          schoolName: settingsRow.school_name,
+          teacherName: settingsRow.teacher_name,
+          semester: settingsRow.semester,
+          academicYear: settingsRow.academic_year,
+          minAttendancePct: Number(settingsRow.min_attendance_pct),
+          countLateAsPresent: Boolean(settingsRow.count_late_as_present),
+          latePenaltyEvery: Number(settingsRow.late_penalty_every) || 0,
+          countLeaveAsPresent: Boolean(settingsRow.count_leave_as_present),
+          lunchAfterPeriod: Number(settingsRow.lunch_after_period) || 4
+        },
+        periods: Array.isArray(settingsRow.periods) && settingsRow.periods.length > 0
+          ? settingsRow.periods
+          : Core.DEFAULT_PERIODS,
+        courses: (results[1] || []).map(function (c) {
+          return {
+            id: c.id,
+            code: c.code,
+            name: c.name,
+            classroom: c.classroom,
+            room: c.room || ''
+          };
+        }),
+        students: (results[2] || []).map(function (s) {
+          return {
+            id: s.id,
+            courseId: s.course_id,
+            no: Number(s.student_no),
+            studentCode: s.student_code || '',
+            fullName: s.full_name
+          };
+        }),
+        timetable: (results[3] || []).map(function (t) {
+          return {
+            id: t.id,
+            dayOfWeek: Number(t.day_of_week),
+            periodNumber: Number(t.period_number),
+            courseId: t.course_id,
+            note: t.note || ''
+          };
+        }),
+        sessions: (results[4] || []).map(function (ses) {
+          return {
+            id: ses.id,
+            courseId: ses.course_id,
+            date: ses.session_date,
+            periodNumber: Number(ses.period_number),
+            topic: ses.topic || '',
+            isRetroactive: Boolean(ses.is_retroactive),
+            retroReason: ses.retro_reason || '',
+            updatedAt: ses.updated_at,
+            records: recordsBySession[ses.id] || {}
+          };
+        })
+      });
+    })();
+
+    try {
+      return await workspaceLoadInFlight[userId];
+    } finally {
+      delete workspaceLoadInFlight[userId];
     }
-
-    var recordsBySession = {};
-    (results[5].data || []).forEach(function (r) {
-      if (!recordsBySession[r.session_id]) recordsBySession[r.session_id] = {};
-      recordsBySession[r.session_id][r.student_id] = {
-        status: r.status,
-        note: r.note || ''
-      };
-    });
-
-    return Core.createEmptyState({
-      settings: {
-        schoolName: settingsRow.school_name,
-        teacherName: settingsRow.teacher_name,
-        semester: settingsRow.semester,
-        academicYear: settingsRow.academic_year,
-        minAttendancePct: Number(settingsRow.min_attendance_pct),
-        countLateAsPresent: Boolean(settingsRow.count_late_as_present),
-        latePenaltyEvery: Number(settingsRow.late_penalty_every) || 0,
-        countLeaveAsPresent: Boolean(settingsRow.count_leave_as_present),
-        lunchAfterPeriod: Number(settingsRow.lunch_after_period) || 4
-      },
-      periods: Array.isArray(settingsRow.periods) && settingsRow.periods.length > 0
-        ? settingsRow.periods
-        : Core.DEFAULT_PERIODS,
-      courses: (results[1].data || []).map(function (c) {
-        return {
-          id: c.id,
-          code: c.code,
-          name: c.name,
-          classroom: c.classroom,
-          room: c.room || ''
-        };
-      }),
-      students: (results[2].data || []).map(function (s) {
-        return {
-          id: s.id,
-          courseId: s.course_id,
-          no: Number(s.student_no),
-          studentCode: s.student_code || '',
-          fullName: s.full_name
-        };
-      }),
-      timetable: (results[3].data || []).map(function (t) {
-        return {
-          id: t.id,
-          dayOfWeek: Number(t.day_of_week),
-          periodNumber: Number(t.period_number),
-          courseId: t.course_id,
-          note: t.note || ''
-        };
-      }),
-      sessions: (results[4].data || []).map(function (ses) {
-        return {
-          id: ses.id,
-          courseId: ses.course_id,
-          date: ses.session_date,
-          periodNumber: Number(ses.period_number),
-          topic: ses.topic || '',
-          isRetroactive: Boolean(ses.is_retroactive),
-          retroReason: ses.retro_reason || '',
-          updatedAt: ses.updated_at,
-          records: recordsBySession[ses.id] || {}
-        };
-      })
-    });
   }
 
   async function upsertCourse(userId, course) {
