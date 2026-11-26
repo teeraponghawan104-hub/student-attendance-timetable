@@ -17,10 +17,14 @@
       }
     });
 
+    var cSci21Id = Core.createId();
+    var cSci22Id = Core.createId();
+    var cProj31Id = Core.createId();
+
     var courses = [
-      { id: 'c_sci21', code: 'ว22101', name: 'วิทยาศาสตร์พื้นฐาน', classroom: 'ม.2/1', room: '302' },
-      { id: 'c_sci22', code: 'ว22101', name: 'วิทยาศาสตร์พื้นฐาน', classroom: 'ม.2/2', room: '304' },
-      { id: 'c_proj31', code: 'ว23202', name: 'โครงงานวิทยาศาสตร์', classroom: 'ม.3/1', room: 'Lab 1' }
+      { id: cSci21Id, code: 'ว22101', name: 'วิทยาศาสตร์พื้นฐาน', classroom: 'ม.2/1', room: '302' },
+      { id: cSci22Id, code: 'ว22101', name: 'วิทยาศาสตร์พื้นฐาน', classroom: 'ม.2/2', room: '304' },
+      { id: cProj31Id, code: 'ว23202', name: 'โครงงานวิทยาศาสตร์', classroom: 'ม.3/1', room: 'Lab 1' }
     ];
     state.courses = courses;
 
@@ -72,7 +76,7 @@
     function addRoster(courseId, list) {
       list.forEach(function (item, idx) {
         state.students.push({
-          id: courseId + '_st_' + (idx + 1),
+          id: Core.createId(),
           courseId: courseId,
           no: idx + 1,
           studentCode: item[0],
@@ -81,59 +85,58 @@
       });
     }
 
-    addRoster('c_sci21', namesM21);
-    addRoster('c_sci22', namesM22);
-    addRoster('c_proj31', namesM31);
+    addRoster(cSci21Id, namesM21);
+    addRoster(cSci22Id, namesM22);
+    addRoster(cProj31Id, namesM31);
 
     var slots = [
-      { dayOfWeek: 1, periodNumber: 1, courseId: 'c_sci21', note: '' },
-      { dayOfWeek: 1, periodNumber: 2, courseId: 'c_sci21', note: 'ปฏิบัติการ' },
-      { dayOfWeek: 1, periodNumber: 5, courseId: 'c_sci22', note: '' },
-      { dayOfWeek: 2, periodNumber: 2, courseId: 'c_proj31', note: '' },
-      { dayOfWeek: 2, periodNumber: 3, courseId: 'c_proj31', note: 'โครงงาน' },
-      { dayOfWeek: 2, periodNumber: 6, courseId: 'c_sci21', note: '' },
-      { dayOfWeek: 3, periodNumber: 1, courseId: 'c_sci22', note: '' },
-      { dayOfWeek: 3, periodNumber: 2, courseId: 'c_sci22', note: '' },
-      { dayOfWeek: 4, periodNumber: 3, courseId: 'c_sci21', note: '' },
-      { dayOfWeek: 4, periodNumber: 4, courseId: 'c_sci22', note: '' },
-      { dayOfWeek: 5, periodNumber: 4, courseId: 'c_proj31', note: 'นำเสนอความคืบหน้า' }
+      { dayOfWeek: 1, periodNumber: 1, courseId: cSci21Id, note: '' },
+      { dayOfWeek: 1, periodNumber: 2, courseId: cSci21Id, note: 'ปฏิบัติการ' },
+      { dayOfWeek: 1, periodNumber: 5, courseId: cSci22Id, note: '' },
+      { dayOfWeek: 2, periodNumber: 2, courseId: cProj31Id, note: '' },
+      { dayOfWeek: 2, periodNumber: 3, courseId: cProj31Id, note: 'โครงงาน' },
+      { dayOfWeek: 2, periodNumber: 6, courseId: cSci21Id, note: '' },
+      { dayOfWeek: 3, periodNumber: 1, courseId: cSci22Id, note: '' },
+      { dayOfWeek: 3, periodNumber: 2, courseId: cSci22Id, note: '' },
+      { dayOfWeek: 4, periodNumber: 3, courseId: cSci21Id, note: '' },
+      { dayOfWeek: 4, periodNumber: 4, courseId: cSci22Id, note: '' },
+      { dayOfWeek: 5, periodNumber: 4, courseId: cProj31Id, note: 'นำเสนอความคืบหน้า' }
     ];
     slots.forEach(function (s) { Core.upsertTimetableSlot(state, s); });
 
-    var topicsByCourse = {
-      c_sci21: [
-        'บทที่ 1 ระบบนิเวศและสิ่งแวดล้อม',
-        'ความสัมพันธ์ของสิ่งมีชีวิตในระบบนิเวศ',
-        'สายใยอาหารและการถ่ายทอดพลังงาน',
-        'วัฏจักรสารในธรรมชาติ',
-        'การเปลี่ยนแปลงแทนที่ของระบบนิเวศ',
-        'ทรัพยากรธรรมชาติและการอนุรักษ์',
-        'แบบฝึกหัดทบทวนหน่วยที่ 1',
-        'บทที่ 2 พันธุกรรมและความหลากหลาย'
-      ],
-      c_sci22: [
-        'บทที่ 1 ระบบนิเวศและสิ่งแวดล้อม',
-        'ความสัมพันธ์ของสิ่งมีชีวิตในระบบนิเวศ',
-        'สายใยอาหารและการถ่ายทอดพลังงาน',
-        'วัฏจักรสารในธรรมชาติ',
-        'การเปลี่ยนแปลงแทนที่ของระบบนิเวศ',
-        'ทรัพยากรธรรมชาติและการอนุรักษ์',
-        'แบบฝึกหัดทบทวนหน่วยที่ 1',
-        'บทที่ 2 พันธุกรรมและความหลากหลาย'
-      ],
-      c_proj31: [
-        'การกำหนดหัวข้อโครงงานวิทยาศาสตร์',
-        'การสืบค้นเอกสารและงานวิจัยที่เกี่ยวข้อง',
-        'การเขียนเค้าโครงโครงงานวิทยาศาสตร์',
-        'การออกแบบการทดลองและตัวแปร',
-        'การเก็บข้อมูลและบันทึกผลการทดลอง',
-        'การวิเคราะห์ข้อมูลและสรุปผล'
-      ]
-    };
+    var topicsByCourse = {};
+    topicsByCourse[cSci21Id] = [
+      'บทที่ 1 ระบบนิเวศและสิ่งแวดล้อม',
+      'ความสัมพันธ์ของสิ่งมีชีวิตในระบบนิเวศ',
+      'สายใยอาหารและการถ่ายทอดพลังงาน',
+      'วัฏจักรสารในธรรมชาติ',
+      'การเปลี่ยนแปลงแทนที่ของระบบนิเวศ',
+      'ทรัพยากรธรรมชาติและการอนุรักษ์',
+      'แบบฝึกหัดทบทวนหน่วยที่ 1',
+      'บทที่ 2 พันธุกรรมและความหลากหลาย'
+    ];
+    topicsByCourse[cSci22Id] = [
+      'บทที่ 1 ระบบนิเวศและสิ่งแวดล้อม',
+      'ความสัมพันธ์ของสิ่งมีชีวิตในระบบนิเวศ',
+      'สายใยอาหารและการถ่ายทอดพลังงาน',
+      'วัฏจักรสารในธรรมชาติ',
+      'การเปลี่ยนแปลงแทนที่ของระบบนิเวศ',
+      'ทรัพยากรธรรมชาติและการอนุรักษ์',
+      'แบบฝึกหัดทบทวนหน่วยที่ 1',
+      'บทที่ 2 พันธุกรรมและความหลากหลาย'
+    ];
+    topicsByCourse[cProj31Id] = [
+      'การกำหนดหัวข้อโครงงานวิทยาศาสตร์',
+      'การสืบค้นเอกสารและงานวิจัยที่เกี่ยวข้อง',
+      'การเขียนเค้าโครงโครงงานวิทยาศาสตร์',
+      'การออกแบบการทดลองและตัวแปร',
+      'การเก็บข้อมูลและบันทึกผลการทดลอง',
+      'การวิเคราะห์ข้อมูลและสรุปผล'
+    ];
 
     var today = Core.getTodayISO();
     var currentMonday = Core.getWeekMonday(today);
-    var topicCounter = { c_sci21: 0, c_sci22: 0, c_proj31: 0 };
+    var topicCounter = {};
 
     // Collect all past scheduled slots across 2 prior weeks + earlier days of current week
     var pastQueue = [];
@@ -164,10 +167,10 @@
       roster.forEach(function (st, stIdx) {
         var status = 'present';
         var note = '';
-        if (slot.courseId === 'c_sci21' && stIdx === 2) {
+        if (slot.courseId === cSci21Id && stIdx === 2) {
           status = (tIdx % 3 === 0) ? 'present' : 'absent';
           if (status === 'absent') note = 'ขาดเรียน';
-        } else if (slot.courseId === 'c_sci21' && stIdx === 5) {
+        } else if (slot.courseId === cSci21Id && stIdx === 5) {
           status = (tIdx % 2 === 0) ? 'leave' : (tIdx % 4 === 1 ? 'absent' : 'present');
           if (status === 'leave') note = 'ลากิจ';
         } else if (stIdx === 1 && tIdx % 3 === 1) {

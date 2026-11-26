@@ -2,7 +2,7 @@
   'use strict';
 
   var Core = root.AttendanceApp.Core;
-  var Auth = root.AttendanceApp.Auth;
+  var DB = root.AttendanceApp.DB;
   var Seed = root.AttendanceApp.Seed;
   var Storage = root.AttendanceApp.Storage;
   var Export = root.AttendanceApp.Export;
@@ -16,7 +16,7 @@
 
     rcOpen: false,
     rcReturnTab: 'timetable',
-    rcMode: 'today', // 'today' | 'retro'
+    rcMode: 'today',
     rcDate: Core.getTodayISO(),
     rcCourseId: '',
     rcPeriod: 1,
@@ -35,7 +35,8 @@
 
     setupSubtab: 'courses',
     setupCourseId: '',
-    lastIssued: null
+    lastIssued: null,
+    teacherList: []
   };
 
   function $(id) {
@@ -61,10 +62,28 @@
     }, 3000);
   }
 
-  function persistState(msg) {
-    if (!currentSession) return;
-    Storage.saveState(appState, currentSession.email);
-    if (msg) showToast(msg);
+  function setSyncState(state, customLabel) {
+    var el = $('db-sync-badge');
+    if (!el) return;
+    el.className = 'sync-badge' + (state === 'saving' ? ' is-saving' : (state === 'error' ? ' is-error' : ''));
+    var dotClass = state === 'saving' ? 'dot' : (state === 'error' ? 'dot dot-red' : 'dot dot-green');
+    var label = customLabel || (state === 'saving' ? 'กำลังบันทึกลงฐานข้อมูล...' : (state === 'error' ? 'เชื่อมต่อฐานข้อมูลขัดข้อง' : 'ฐานข้อมูลออนไลน์'));
+    el.innerHTML = '<span class="' + dotClass + '"></span>' + escapeHtml(label);
+  }
+
+  async function runDbTask(taskFn, successMsg) {
+    setSyncState('saving');
+    try {
+      var res = await taskFn();
+      setSyncState('ok', 'บันทึกลงฐานข้อมูลแล้ว');
+      if (successMsg) showToast(successMsg);
+      return res;
+    } catch (err) {
+      console.error('Database error:', err);
+      setSyncState('error', 'บันทึกไม่สำเร็จ');
+      showToast('เกิดข้อผิดพลาด: ' + (err.message || err));
+      throw err;
+    }
   }
 
   function ensureSelectedCourses() {
@@ -550,7 +569,21 @@
     document.querySelectorAll('.subtab-panel').forEach(function (panel) {
       panel.classList.toggle('is-active', panel.id === 'subtab-' + subtabName);
     });
-    renderSetup();
+    if (subtabName === 'admin') {
+      refreshTeacherAccounts();
+    } else {
+      renderSetup();
+    }
+  }
+
+  async function refreshTeacherAccounts() {
+    if (!currentSession || currentSession.role !== 'admin') return;
+    try {
+      ui.teacherList = await DB.listTeacherAccounts();
+      renderIssuedCodesTable();
+    } catch (err) {
+      showToast('โหลดรายชื่อครูไม่สำเร็จ: ' + err.message);
+    }
   }
 
   function renderSetup() {
@@ -663,17 +696,26 @@
   }
 
   function renderIssuedCodesTable() {
-    var list = Auth.getIssuedCodes();
-    var html = '<thead><tr><th>อีเมลครู</th><th>วันที่ออกรหัส</th><th class="tc">คัดลอก</th></tr></thead><tbody>';
+    var list = ui.teacherList || [];
+    var html = '<thead><tr><th>อีเมล / ชื่อ</th><th class="tc">สถานะ</th><th class="tc">จัดการ</th></tr></thead><tbody>';
     if (list.length === 0) {
-      html += '<tr><td colspan="3" class="tc" style="padding:18px;">ยังไม่มีประวัติการออกรหัสในเครื่องนี้</td></tr>';
+      html += '<tr><td colspan="3" class="tc" style="padding:18px;">กำลังโหลดข้อมูล...</td></tr>';
     } else {
-      list.forEach(function (item, idx) {
-        var dt = item.createdAt ? item.createdAt.slice(0, 10) : '-';
+      list.forEach(function (item) {
+        var isSelf = currentSession && item.id === currentSession.userId;
+        var statusTxt = item.is_active ? 'ใช้งานปกติ' : 'ระงับสิทธิ์';
+        var statusCls = item.is_active ? 'pct-pass' : 'pct-fail';
         html += '<tr>' +
-          '<td>' + escapeHtml(item.email) + '</td>' +
-          '<td class="num">' + escapeHtml(Core.formatThaiDateShort(dt)) + '</td>' +
-          '<td class="tc"><button type="button" class="btn btn-sm btn-secondary btn-copy-hist-code" data-idx="' + idx + '">คัดลอกรหัส</button></td>' +
+          '<td><div><strong>' + escapeHtml(item.email) + '</strong></div>' +
+          (item.display_name ? '<div class="retro-item-sub">' + escapeHtml(item.display_name) + '</div>' : '') +
+          '</td>' +
+          '<td class="tc ' + statusCls + '">' + statusTxt + '</td>' +
+          '<td class="tc">' +
+            '<button type="button" class="btn btn-sm btn-secondary btn-reissue-teacher" data-email="' + escapeHtml(item.email) + '" data-name="' + escapeHtml(item.display_name || '') + '">ออกรหัสใหม่</button> ' +
+            (!isSelf
+              ? '<button type="button" class="btn btn-sm ' + (item.is_active ? 'btn-danger-outline' : 'btn-secondary') + ' btn-toggle-teacher" data-id="' + escapeHtml(item.id) + '" data-next="' + (item.is_active ? '0' : '1') + '">' + (item.is_active ? 'ระงับ' : 'เปิดใช้') + '</button>'
+              : '') +
+          '</td>' +
           '</tr>';
       });
     }
@@ -715,16 +757,16 @@
       '</form>'
     );
 
-    $('tt-slot-form').addEventListener('submit', function (e) {
+    $('tt-slot-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var courseId = $('tt-slot-course').value;
       var note = $('tt-slot-note').value;
       if (courseId) {
-        Core.upsertTimetableSlot(appState, { dayOfWeek: dayOfWeek, periodNumber: periodNumber, courseId: courseId, note: note });
-        persistState('บันทึกตารางสอนเรียบร้อย');
+        var slot = Core.upsertTimetableSlot(appState, { dayOfWeek: dayOfWeek, periodNumber: periodNumber, courseId: courseId, note: note });
+        await runDbTask(function () { return DB.upsertTimetableSlot(currentSession.userId, slot); }, 'บันทึกตารางสอนลงฐานข้อมูลแล้ว');
       } else {
         Core.removeTimetableSlot(appState, dayOfWeek, periodNumber);
-        persistState('ลบรายวิชาออกจากคาบเรียนแล้ว');
+        await runDbTask(function () { return DB.deleteTimetableSlot(currentSession.userId, dayOfWeek, periodNumber); }, 'ลบรายวิชาออกจากคาบเรียนแล้ว');
       }
       closeModal();
       renderSetup();
@@ -746,22 +788,22 @@
       '</form>'
     );
 
-    $('course-form').addEventListener('submit', function (e) {
+    $('course-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var code = $('cf-code').value.trim();
       var classroom = $('cf-class').value.trim();
       var name = $('cf-name').value.trim();
       var room = $('cf-room').value.trim();
+      var target = course;
       if (isEdit) {
-        course.code = code; course.classroom = classroom; course.name = name; course.room = room;
-        persistState('แก้ไขรายวิชาแล้ว');
+        target.code = code; target.classroom = classroom; target.name = name; target.room = room;
       } else {
-        var newCourse = { id: Core.createId('c'), code: code, name: name, classroom: classroom, room: room };
-        appState.courses.push(newCourse);
-        ui.setupCourseId = newCourse.id;
-        ui.sumCourseId = newCourse.id;
-        persistState('เพิ่มรายวิชาใหม่แล้ว');
+        target = { id: Core.createId(), code: code, name: name, classroom: classroom, room: room };
+        appState.courses.push(target);
+        ui.setupCourseId = target.id;
+        ui.sumCourseId = target.id;
       }
+      await runDbTask(function () { return DB.upsertCourse(currentSession.userId, target); }, isEdit ? 'แก้ไขรายวิชาแล้ว' : 'เพิ่มรายวิชาใหม่แล้ว');
       closeModal();
       renderAll();
     });
@@ -784,18 +826,19 @@
       '</form>'
     );
 
-    $('student-form').addEventListener('submit', function (e) {
+    $('student-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var no = parseInt($('sf-no').value, 10) || nextNo;
       var studentCode = $('sf-code').value.trim();
       var fullName = $('sf-name').value.trim();
+      var target = student;
       if (isEdit) {
-        student.no = no; student.studentCode = studentCode; student.fullName = fullName;
-        persistState('แก้ไขข้อมูลนักเรียนแล้ว');
+        target.no = no; target.studentCode = studentCode; target.fullName = fullName;
       } else {
-        appState.students.push({ id: Core.createId('st'), courseId: ui.setupCourseId, no: no, studentCode: studentCode, fullName: fullName });
-        persistState('เพิ่มนักเรียนแล้ว');
+        target = { id: Core.createId(), courseId: ui.setupCourseId, no: no, studentCode: studentCode, fullName: fullName };
+        appState.students.push(target);
       }
+      await runDbTask(function () { return DB.upsertStudent(currentSession.userId, target); }, isEdit ? 'แก้ไขข้อมูลนักเรียนแล้ว' : 'เพิ่มนักเรียนแล้ว');
       closeModal();
       renderSetup();
     });
@@ -812,16 +855,17 @@
       '</form>'
     );
 
-    $('bulk-students-form').addEventListener('submit', function (e) {
+    $('bulk-students-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var roster = Core.getCourseStudents(appState, ui.setupCourseId);
       var maxNo = roster.length > 0 ? Math.max.apply(null, roster.map(function (s) { return Number(s.no) || 0; })) : 0;
       var parsed = Core.parseStudentLines($('bulk-textarea').value, maxNo);
       if (parsed.length === 0) { showToast('ไม่พบรายชื่อที่นำเข้าได้'); return; }
-      parsed.forEach(function (item) {
-        appState.students.push({ id: Core.createId('st'), courseId: ui.setupCourseId, no: item.no, studentCode: item.studentCode, fullName: item.fullName });
+      var newStudents = parsed.map(function (item) {
+        return { id: Core.createId(), courseId: ui.setupCourseId, no: item.no, studentCode: item.studentCode, fullName: item.fullName };
       });
-      persistState('นำเข้านักเรียน ' + parsed.length + ' คนเรียบร้อย');
+      await runDbTask(function () { return DB.insertStudentsBulk(currentSession.userId, newStudents); }, 'นำเข้านักเรียน ' + newStudents.length + ' คนลงฐานข้อมูลแล้ว');
+      newStudents.forEach(function (st) { appState.students.push(st); });
       closeModal();
       renderSetup();
     });
@@ -841,12 +885,19 @@
     else if (ui.activeTab === 'setup') renderSetup();
   }
 
-  function showAuthenticatedApp(session) {
+  async function showAuthenticatedApp(session) {
     currentSession = session;
-    appState = Storage.loadState(session.email);
     $('login-screen').classList.add('is-hidden');
     $('app-shell').classList.remove('is-hidden');
-    switchTab('timetable');
+    setSyncState('saving', 'กำลังโหลดข้อมูลจากฐานข้อมูล...');
+    try {
+      appState = await DB.loadWorkspace(session.userId);
+      setSyncState('ok', 'ฐานข้อมูลออนไลน์');
+      switchTab('timetable');
+    } catch (err) {
+      setSyncState('error', 'โหลดข้อมูลไม่สำเร็จ');
+      showToast('โหลดข้อมูลจากฐานข้อมูลไม่สำเร็จ: ' + (err.message || err));
+    }
   }
 
   function showLoginScreen() {
@@ -860,7 +911,6 @@
 
   /* ==================== EVENTS ==================== */
   function bindEvents() {
-    // Login events
     $('btn-toggle-pw').addEventListener('click', function () {
       var inp = $('login-code');
       var isPw = inp.type === 'password';
@@ -869,37 +919,45 @@
     });
 
     $('btn-copy-admin-email').addEventListener('click', function () {
-      navigator.clipboard.writeText(Auth.ADMIN_EMAIL).then(function () {
-        showToast('คัดลอกอีเมล ' + Auth.ADMIN_EMAIL + ' แล้ว');
+      navigator.clipboard.writeText(DB.ADMIN_EMAIL).then(function () {
+        showToast('คัดลอกอีเมล ' + DB.ADMIN_EMAIL + ' แล้ว');
       }).catch(function () {
-        showToast(Auth.ADMIN_EMAIL);
+        showToast(DB.ADMIN_EMAIL);
       });
     });
 
     $('login-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var errEl = $('login-error');
+      var submitBtn = $('btn-login-submit');
       errEl.classList.add('is-hidden');
-      var email = $('login-email').value.trim();
-      var code = $('login-code').value;
-      var remember = $('login-remember').checked;
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'กำลังตรวจสอบ...';
 
-      var res = await Auth.verifyCredentials(email, code);
-      if (!res.ok) {
-        errEl.textContent = res.error;
+      try {
+        var email = $('login-email').value.trim();
+        var code = $('login-code').value;
+        var res = await DB.signIn(email, code);
+        if (!res.ok) {
+          errEl.textContent = res.error;
+          errEl.classList.remove('is-hidden');
+          return;
+        }
+        await showAuthenticatedApp(res);
+      } catch (err) {
+        errEl.textContent = err.message || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้';
         errEl.classList.remove('is-hidden');
-        return;
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'เข้าสู่ระบบ';
       }
-      Auth.saveSession(res, remember);
-      showAuthenticatedApp(res);
     });
 
-    $('btn-logout').addEventListener('click', function () {
-      Auth.clearSession();
+    $('btn-logout').addEventListener('click', async function () {
+      await DB.signOut();
       showLoginScreen();
     });
 
-    // Top Nav
     document.querySelectorAll('.nav-pill').forEach(function (btn) {
       btn.addEventListener('click', function () {
         switchTab(btn.dataset.tab);
@@ -955,8 +1013,8 @@
       loadRollCallDraftFromState();
       renderRollCall();
     });
-    $('btn-save-rollcall').addEventListener('click', function () {
-      Core.upsertSession(appState, {
+    $('btn-save-rollcall').addEventListener('click', async function () {
+      var ses = Core.upsertSession(appState, {
         courseId: ui.rcCourseId,
         date: ui.rcDate,
         periodNumber: ui.rcPeriod,
@@ -965,14 +1023,14 @@
         retroReason: ui.rcMode === 'retro' ? ui.rcRetroReason : '',
         records: ui.rcRecords
       });
-      persistState('บันทึกการเช็คชื่อเรียบร้อย');
+      await runDbTask(function () { return DB.upsertSessionWithRecords(currentSession.userId, ses); }, 'บันทึกการเช็คชื่อลงฐานข้อมูลแล้ว');
       renderHeader();
       renderRollCall();
     });
-    $('btn-delete-session').addEventListener('click', function () {
+    $('btn-delete-session').addEventListener('click', async function () {
       if (!confirm('ต้องการลบข้อมูลการเช็คชื่อของคาบนี้ใช่หรือไม่?')) return;
+      await runDbTask(function () { return DB.deleteSession(currentSession.userId, ui.rcCourseId, ui.rcDate, ui.rcPeriod); }, 'ลบข้อมูลคาบนี้แล้ว');
       Core.deleteSession(appState, ui.rcCourseId, ui.rcDate, ui.rcPeriod);
-      persistState('ลบข้อมูลคาบนี้แล้ว');
       renderHeader();
       loadRollCallDraftFromState();
       renderRollCall();
@@ -1100,7 +1158,7 @@
     });
 
     $('btn-add-course').addEventListener('click', function () { openCourseModal(null); });
-    $('courses-table').addEventListener('click', function (e) {
+    $('courses-table').addEventListener('click', async function (e) {
       var editBtn = e.target.closest('.btn-edit-course');
       if (editBtn) { openCourseModal(Core.getCourseById(appState, editBtn.dataset.id)); return; }
       var delBtn = e.target.closest('.btn-del-course');
@@ -1108,11 +1166,11 @@
         var cid = delBtn.dataset.id;
         var course = Core.getCourseById(appState, cid);
         if (!confirm('ลบรายวิชา "' + (course ? course.name : '') + '" พร้อมนักเรียน ตารางสอน และประวัติทั้งหมด?')) return;
+        await runDbTask(function () { return DB.deleteCourse(cid); }, 'ลบรายวิชาเรียบร้อย');
         appState.courses = appState.courses.filter(function (c) { return c.id !== cid; });
         appState.students = appState.students.filter(function (s) { return s.courseId !== cid; });
         appState.timetable = appState.timetable.filter(function (t) { return t.courseId !== cid; });
         appState.sessions = appState.sessions.filter(function (s) { return s.courseId !== cid; });
-        persistState('ลบรายวิชาเรียบร้อย');
         renderAll();
       }
     });
@@ -1120,7 +1178,7 @@
     $('setup-student-course').addEventListener('change', function (e) { ui.setupCourseId = e.target.value; renderSetup(); });
     $('btn-add-student').addEventListener('click', function () { openStudentModal(null); });
     $('btn-bulk-students').addEventListener('click', function () { openBulkStudentsModal(); });
-    $('students-table').addEventListener('click', function (e) {
+    $('students-table').addEventListener('click', async function (e) {
       var editBtn = e.target.closest('.btn-edit-student');
       if (editBtn) {
         var st = appState.students.find(function (s) { return s.id === editBtn.dataset.id; });
@@ -1131,13 +1189,13 @@
       if (delBtn) {
         var sid = delBtn.dataset.id;
         if (!confirm('ต้องการลบนักเรียนคนนี้?')) return;
+        await runDbTask(function () { return DB.deleteStudent(sid); }, 'ลบนักเรียนแล้ว');
         appState.students = appState.students.filter(function (s) { return s.id !== sid; });
-        persistState('ลบนักเรียนแล้ว');
         renderSetup();
       }
     });
 
-    $('settings-form').addEventListener('submit', function (e) {
+    $('settings-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       appState.settings.schoolName = $('set-school').value.trim();
       appState.settings.teacherName = $('set-teacher').value.trim();
@@ -1147,18 +1205,36 @@
       appState.settings.latePenaltyEvery = Math.max(0, parseInt($('set-late-penalty').value, 10) || 0);
       appState.settings.countLateAsPresent = $('set-late-present').checked;
       appState.settings.countLeaveAsPresent = $('set-leave-present').checked;
-      persistState('บันทึกการตั้งค่าเรียบร้อย');
+      await runDbTask(function () { return DB.saveSettings(currentSession.userId, appState.settings, appState.periods); }, 'บันทึกการตั้งค่าลงฐานข้อมูลแล้ว');
       renderHeader();
     });
 
-    $('btn-save-periods').addEventListener('click', function () {
+    $('password-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var pw1 = $('new-password').value;
+      var pw2 = $('confirm-password').value;
+      if (pw1 !== pw2) {
+        showToast('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
+        return;
+      }
+      try {
+        await DB.updatePassword(pw1);
+        $('new-password').value = '';
+        $('confirm-password').value = '';
+        showToast('เปลี่ยนรหัสผ่านเรียบร้อย');
+      } catch (err) {
+        showToast('เปลี่ยนรหัสผ่านไม่สำเร็จ: ' + err.message);
+      }
+    });
+
+    $('btn-save-periods').addEventListener('click', async function () {
       var starts = {}, ends = {};
       document.querySelectorAll('.period-start-input').forEach(function (inp) { starts[Number(inp.dataset.period)] = inp.value.trim(); });
       document.querySelectorAll('.period-end-input').forEach(function (inp) { ends[Number(inp.dataset.period)] = inp.value.trim(); });
       appState.periods = (appState.periods || []).map(function (p) {
         return { number: p.number, start: starts[p.number] || p.start, end: ends[p.number] || p.end };
       });
-      persistState('บันทึกเวลาเรียนแต่ละคาบแล้ว');
+      await runDbTask(function () { return DB.saveSettings(currentSession.userId, appState.settings, appState.periods); }, 'บันทึกเวลาเรียนแต่ละคาบลงฐานข้อมูลแล้ว');
     });
 
     $('btn-backup-json').addEventListener('click', function () {
@@ -1169,10 +1245,10 @@
       var file = e.target.files && e.target.files[0];
       if (!file) return;
       var reader = new FileReader();
-      reader.onload = function () {
+      reader.onload = async function () {
         try {
-          appState = Storage.parseBackupJSON(reader.result);
-          persistState('นำเข้าข้อมูลเรียบร้อย');
+          var parsed = Storage.parseBackupJSON(reader.result);
+          appState = await runDbTask(function () { return DB.replaceWorkspaceData(currentSession.userId, parsed); }, 'นำเข้าข้อมูลลงฐานข้อมูลเรียบร้อย');
           renderAll();
         } catch (err) {
           showToast(err.message || 'ไฟล์สำรองข้อมูลไม่ถูกต้อง');
@@ -1181,16 +1257,16 @@
       reader.readAsText(file, 'utf-8');
       e.target.value = '';
     });
-    $('btn-clear-sample').addEventListener('click', function () {
+    $('btn-clear-sample').addEventListener('click', async function () {
       if (!confirm('ล้างรายวิชา นักเรียน ตารางสอน และประวัติทั้งหมดเพื่อเริ่มใช้งานจริง?')) return;
-      appState = Storage.createBlankStateKeepSchool(appState);
-      persistState('ล้างข้อมูลเรียบร้อย พร้อมเริ่มต้นใช้งานจริง');
+      var blank = Storage.createBlankStateKeepSchool(appState);
+      appState = await runDbTask(function () { return DB.replaceWorkspaceData(currentSession.userId, blank); }, 'ล้างข้อมูลเรียบร้อย พร้อมเริ่มต้นใช้งานจริง');
       renderAll();
     });
-    $('btn-load-sample').addEventListener('click', function () {
-      if (!confirm('โหลดข้อมูลตัวอย่างใหม่? (ข้อมูลปัจจุบันจะถูกแทนที่)')) return;
-      appState = Seed.createSeedState();
-      persistState('โหลดข้อมูลตัวอย่างเรียบร้อย');
+    $('btn-load-sample').addEventListener('click', async function () {
+      if (!confirm('โหลดข้อมูลตัวอย่างใหม่? (ข้อมูลปัจจุบันในฐานข้อมูลจะถูกแทนที่)')) return;
+      var seeded = Seed.createSeedState();
+      appState = await runDbTask(function () { return DB.replaceWorkspaceData(currentSession.userId, seeded); }, 'โหลดข้อมูลตัวอย่างลงฐานข้อมูลเรียบร้อย');
       renderAll();
     });
 
@@ -1198,27 +1274,33 @@
     $('issue-code-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var errEl = $('issue-error');
+      var btn = $('btn-issue-submit');
       errEl.classList.add('is-hidden');
-      var teacherEmail = $('issue-teacher-email').value.trim();
-      var adminPw = $('issue-admin-pw').value;
-      var res = await Auth.generateTeacherCode(teacherEmail, adminPw);
-      if (!res.ok) {
-        errEl.textContent = res.error;
+      btn.disabled = true;
+      btn.textContent = 'กำลังสร้างรหัส...';
+
+      try {
+        var teacherEmail = $('issue-teacher-email').value.trim();
+        var teacherName = $('issue-teacher-name').value.trim();
+        var res = await DB.issueTeacherAccessCode(teacherEmail, teacherName);
+        ui.lastIssued = res;
+        $('issued-email-text').textContent = res.email;
+        $('issued-code-text').textContent = res.code;
+        var appUrl = window.location.href.split('?')[0] + '?email=' + encodeURIComponent(res.email);
+        var mailBody = 'รหัสเข้าใช้งานระบบเช็คชื่อนักเรียนสำหรับ ' + res.email + '\n\nรหัสเข้าใช้งาน: ' + res.code + '\nลิงก์เข้าใช้งาน: ' + appUrl;
+        $('btn-mailto-reply').href = 'mailto:' + encodeURIComponent(res.email) +
+          '?subject=' + encodeURIComponent('รหัสเข้าใช้งานระบบเช็คชื่อนักเรียน') +
+          '&body=' + encodeURIComponent(mailBody);
+        $('issue-result-box').classList.remove('is-hidden');
+        await refreshTeacherAccounts();
+        showToast('สร้างรหัสเข้าใช้งานในระบบเรียบร้อย');
+      } catch (err) {
+        errEl.textContent = err.message || 'ไม่สามารถออกรหัสได้';
         errEl.classList.remove('is-hidden');
-        return;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'ออกรหัสเข้าใช้งาน';
       }
-      ui.lastIssued = res;
-      Auth.saveIssuedCode({ email: res.email, code: res.code });
-      $('issued-email-text').textContent = res.email;
-      $('issued-code-text').textContent = res.code;
-      var appUrl = window.location.href.split('?')[0] + '?email=' + encodeURIComponent(res.email);
-      var mailBody = 'รหัสเข้าใช้งานระบบเช็คชื่อนักเรียนสำหรับ ' + res.email + '\n\nรหัสเข้าใช้งาน: ' + res.code + '\nลิงก์เข้าใช้งาน: ' + appUrl;
-      $('btn-mailto-reply').href = 'mailto:' + encodeURIComponent(res.email) +
-        '?subject=' + encodeURIComponent('รหัสเข้าใช้งานระบบเช็คชื่อนักเรียน') +
-        '&body=' + encodeURIComponent(mailBody);
-      $('issue-result-box').classList.remove('is-hidden');
-      renderIssuedCodesTable();
-      showToast('สร้างรหัสเข้าใช้งานเรียบร้อย');
     });
 
     $('btn-copy-issued-code').addEventListener('click', function () {
@@ -1231,24 +1313,36 @@
       var msg = 'รหัสเข้าใช้งานระบบเช็คชื่อนักเรียน\nอีเมล: ' + ui.lastIssued.email + '\nรหัสเข้าใช้งาน: ' + ui.lastIssued.code + '\nเข้าใช้งานได้ที่: ' + appUrl;
       navigator.clipboard.writeText(msg).then(function () { showToast('คัดลอกข้อความตอบกลับอีเมลแล้ว'); });
     });
-    $('issued-codes-table').addEventListener('click', function (e) {
-      var btn = e.target.closest('.btn-copy-hist-code');
-      if (!btn) return;
-      var list = Auth.getIssuedCodes();
-      var item = list[Number(btn.dataset.idx)];
-      if (item && item.code) {
-        navigator.clipboard.writeText(item.code).then(function () { showToast('คัดลอกรหัสสำหรับ ' + item.email + ' แล้ว'); });
+
+    $('issued-codes-table').addEventListener('click', async function (e) {
+      var reissueBtn = e.target.closest('.btn-reissue-teacher');
+      if (reissueBtn) {
+        $('issue-teacher-email').value = reissueBtn.dataset.email;
+        $('issue-teacher-name').value = reissueBtn.dataset.name || '';
+        $('issue-code-form').dispatchEvent(new Event('submit', { cancelable: true }));
+        return;
+      }
+      var toggleBtn = e.target.closest('.btn-toggle-teacher');
+      if (toggleBtn) {
+        var tid = toggleBtn.dataset.id;
+        var nextActive = toggleBtn.dataset.next === '1';
+        try {
+          await DB.setTeacherActive(tid, nextActive);
+          await refreshTeacherAccounts();
+          showToast(nextActive ? 'เปิดใช้งานบัญชีแล้ว' : 'ระงับสิทธิ์บัญชีแล้ว');
+        } catch (err) {
+          showToast(err.message || 'ไม่สามารถเปลี่ยนสถานะได้');
+        }
       }
     });
 
-    // Modal
     $('modal-close').addEventListener('click', closeModal);
     $('modal-backdrop').addEventListener('click', function (e) {
       if (e.target === $('modal-backdrop')) closeModal();
     });
   }
 
-  function init() {
+  async function init() {
     bindEvents();
     var params = new URLSearchParams(window.location.search);
     var prefillEmail = params.get('email');
@@ -1256,9 +1350,9 @@
       $('login-email').value = prefillEmail;
     }
 
-    var existingSession = Auth.getCurrentSession();
-    if (existingSession) {
-      showAuthenticatedApp(existingSession);
+    var session = await DB.getSession();
+    if (session) {
+      await showAuthenticatedApp(session);
     } else {
       showLoginScreen();
     }

@@ -11,10 +11,11 @@
   <script defer src="vendor/xlsx.full.min.js"></script>
   <script defer src="vendor/html2canvas.min.js"></script>
   <script defer src="vendor/jspdf.umd.min.js"></script>
+  <script defer src="vendor/supabase.js"></script>
   <script defer src="js/core.js"></script>
-  <script defer src="js/auth.js"></script>
   <script defer src="js/seed.js"></script>
   <script defer src="js/storage.js"></script>
+  <script defer src="js/db.js"></script>
   <script defer src="js/export.js"></script>
   <script defer src="js/app.js"></script>
 </head>
@@ -81,6 +82,7 @@
         </nav>
 
         <div class="user-wrap">
+          <span id="db-sync-badge" class="sync-badge"><span class="dot dot-green"></span>ฐานข้อมูลออนไลน์</span>
           <span id="user-email-badge" class="user-chip"></span>
           <button type="button" id="btn-logout" class="btn btn-ghost btn-sm">ออกจากระบบ</button>
         </div>
@@ -316,51 +318,71 @@
 
         <!-- Subtab 3: School & Criteria -->
         <div id="subtab-school" class="subtab-panel">
-          <div class="card card-padded card-narrow">
-            <h2 class="section-title">ข้อมูลสถานศึกษาและเกณฑ์เวลาเรียน</h2>
-            <form id="settings-form" class="form-stack">
-              <div class="field">
-                <label for="set-school">ชื่อสถานศึกษา</label>
-                <input type="text" id="set-school" class="input" required>
-              </div>
-              <div class="field">
-                <label for="set-teacher">ชื่อครูผู้สอน</label>
-                <input type="text" id="set-teacher" class="input" required>
-              </div>
-              <div class="form-row-2">
+          <div class="setup-2col">
+            <div class="card card-padded">
+              <h2 class="section-title">ข้อมูลสถานศึกษาและเกณฑ์เวลาเรียน</h2>
+              <form id="settings-form" class="form-stack">
                 <div class="field">
-                  <label for="set-semester">ภาคเรียนที่</label>
-                  <input type="text" id="set-semester" class="input" required>
+                  <label for="set-school">ชื่อสถานศึกษา</label>
+                  <input type="text" id="set-school" class="input" required>
                 </div>
                 <div class="field">
-                  <label for="set-year">ปีการศึกษา (พ.ศ.)</label>
-                  <input type="text" id="set-year" class="input" required>
+                  <label for="set-teacher">ชื่อครูผู้สอน</label>
+                  <input type="text" id="set-teacher" class="input" required>
                 </div>
-              </div>
-              <div class="form-row-2">
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="set-semester">ภาคเรียนที่</label>
+                    <input type="text" id="set-semester" class="input" required>
+                  </div>
+                  <div class="field">
+                    <label for="set-year">ปีการศึกษา (พ.ศ.)</label>
+                    <input type="text" id="set-year" class="input" required>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="set-min-pct">เกณฑ์เวลาเรียนขั้นต่ำ (%)</label>
+                    <input type="number" id="set-min-pct" class="input" min="0" max="100" step="1" required>
+                  </div>
+                  <div class="field">
+                    <label for="set-late-penalty">หักสายทุก ๆ กี่ครั้ง = ขาด 1 คาบ (0 = ไม่หัก)</label>
+                    <input type="number" id="set-late-penalty" class="input" min="0" max="20" step="1" required>
+                  </div>
+                </div>
+                <div class="checkbox-stack">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="set-late-present">
+                    <span>นับ "มาสาย" เป็นการเข้าเรียน</span>
+                  </label>
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="set-leave-present">
+                    <span>นับ "ลา" เป็นการเข้าเรียน</span>
+                  </label>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">บันทึกการตั้งค่า</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card card-padded">
+              <h2 class="section-title">เปลี่ยนรหัสผ่านเข้าใช้งาน</h2>
+              <p class="section-desc">ตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ (อย่างน้อย 6 ตัวอักษร)</p>
+              <form id="password-form" class="form-stack">
                 <div class="field">
-                  <label for="set-min-pct">เกณฑ์เวลาเรียนขั้นต่ำ (%)</label>
-                  <input type="number" id="set-min-pct" class="input" min="0" max="100" step="1" required>
+                  <label for="new-password">รหัสผ่านใหม่</label>
+                  <input type="password" id="new-password" class="input" minlength="6" required>
                 </div>
                 <div class="field">
-                  <label for="set-late-penalty">หักสายทุก ๆ กี่ครั้ง = ขาด 1 คาบ (0 = ไม่หัก)</label>
-                  <input type="number" id="set-late-penalty" class="input" min="0" max="20" step="1" required>
+                  <label for="confirm-password">ยืนยันรหัสผ่านใหม่</label>
+                  <input type="password" id="confirm-password" class="input" minlength="6" required>
                 </div>
-              </div>
-              <div class="checkbox-stack">
-                <label class="checkbox-label">
-                  <input type="checkbox" id="set-late-present">
-                  <span>นับ "มาสาย" เป็นการเข้าเรียน</span>
-                </label>
-                <label class="checkbox-label">
-                  <input type="checkbox" id="set-leave-present">
-                  <span>นับ "ลา" เป็นการเข้าเรียน</span>
-                </label>
-              </div>
-              <div class="form-actions">
-                <button type="submit" class="btn btn-primary">บันทึกการตั้งค่า</button>
-              </div>
-            </form>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-secondary">อัปเดตรหัสผ่าน</button>
+                </div>
+              </form>
+            </div>
           </div>
         </div>
 
@@ -386,19 +408,19 @@
           <div class="setup-2col">
             <div class="card card-padded">
               <h2 class="section-title">ออกรหัสเข้าใช้งานให้ครูรายบุคคล</h2>
-              <p class="section-desc">รหัสที่สร้างจะผูกกับอีเมลของครูท่านนั้นโดยเฉพาะ ไม่สามารถนำไปใช้กับอีเมลอื่นได้</p>
+              <p class="section-desc">ระบบจะสร้างบัญชีและรหัสเข้าใช้งานในฐานข้อมูล Supabase ให้ตรงกับอีเมลของครูท่านนั้น</p>
               <form id="issue-code-form" class="form-stack">
                 <div class="field">
                   <label for="issue-teacher-email">อีเมลของครูที่ขอรหัส</label>
                   <input type="email" id="issue-teacher-email" class="input" placeholder="teacher@school.ac.th" required>
                 </div>
                 <div class="field">
-                  <label for="issue-admin-pw">รหัสผ่านผู้ดูแลระบบของคุณ (เพื่อยืนยันการลงนาม)</label>
-                  <input type="password" id="issue-admin-pw" class="input" placeholder="กรอกรหัสผ่านผู้ดูแลระบบ" required>
+                  <label for="issue-teacher-name">ชื่อครูผู้สอน (ไม่บังคับ)</label>
+                  <input type="text" id="issue-teacher-name" class="input" placeholder="เช่น ครูสมชาย ใจดี">
                 </div>
                 <div id="issue-error" class="alert-error is-hidden"></div>
                 <div class="form-actions">
-                  <button type="submit" class="btn btn-primary">สร้างรหัสเข้าใช้งาน</button>
+                  <button type="submit" id="btn-issue-submit" class="btn btn-primary">ออกรหัสเข้าใช้งาน</button>
                 </div>
               </form>
 
@@ -414,7 +436,7 @@
             </div>
 
             <div class="card card-padded">
-              <h2 class="section-title">ประวัติอีเมลที่ออกรหัสแล้ว (ในเครื่องนี้)</h2>
+              <h2 class="section-title">บัญชีครูในระบบ (ฐานข้อมูล)</h2>
               <div class="table-scroll">
                 <table class="data-table" id="issued-codes-table"></table>
               </div>
