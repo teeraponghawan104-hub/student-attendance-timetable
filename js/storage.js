@@ -1,17 +1,35 @@
 (function (root) {
   'use strict';
 
-  var STORAGE_KEY = 'timetable_attendance_app_v1';
+  var LEGACY_KEY = 'timetable_attendance_app_v1';
 
-  function loadState() {
+  function getStorageKey(userEmail) {
+    var clean = String(userEmail || 'default').trim().toLowerCase();
+    return 'timetable_attendance_v2_' + encodeURIComponent(clean);
+  }
+
+  function loadState(userEmail) {
     var Core = root.AttendanceApp.Core;
     var Seed = root.AttendanceApp.Seed;
+    var key = getStorageKey(userEmail);
     try {
-      var raw = root.localStorage.getItem(STORAGE_KEY);
+      var raw = root.localStorage.getItem(key);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && Array.isArray(parsed.courses)) {
           return Core.createEmptyState(parsed);
+        }
+      }
+      // Migrate legacy v1 data for admin on first v2 load if present
+      if (userEmail && userEmail.toLowerCase() === 'teeraponghawan104@gmail.com') {
+        var legacyRaw = root.localStorage.getItem(LEGACY_KEY);
+        if (legacyRaw) {
+          var legacyParsed = JSON.parse(legacyRaw);
+          if (legacyParsed && typeof legacyParsed === 'object' && Array.isArray(legacyParsed.courses)) {
+            var migrated = Core.createEmptyState(legacyParsed);
+            saveState(migrated, userEmail);
+            return migrated;
+          }
         }
       }
     } catch (err) {
@@ -19,13 +37,13 @@
     }
 
     var seeded = Seed.createSeedState();
-    saveState(seeded);
+    saveState(seeded, userEmail);
     return seeded;
   }
 
-  function saveState(state) {
+  function saveState(state, userEmail) {
     try {
-      root.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      root.localStorage.setItem(getStorageKey(userEmail), JSON.stringify(state));
       return true;
     } catch (err) {
       console.error('Failed to save state:', err);
@@ -74,7 +92,7 @@
 
   root.AttendanceApp = root.AttendanceApp || {};
   root.AttendanceApp.Storage = {
-    STORAGE_KEY: STORAGE_KEY,
+    getStorageKey: getStorageKey,
     loadState: loadState,
     saveState: saveState,
     downloadBackupJSON: downloadBackupJSON,

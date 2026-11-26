@@ -135,7 +135,8 @@
     var currentMonday = Core.getWeekMonday(today);
     var topicCounter = { c_sci21: 0, c_sci22: 0, c_proj31: 0 };
 
-    // Populate 2 prior full weeks + earlier days of current week (strictly before today)
+    // Collect all past scheduled slots across 2 prior weeks + earlier days of current week
+    var pastQueue = [];
     for (var weekOffset = -2; weekOffset <= 0; weekOffset++) {
       var monday = Core.addDaysISO(currentMonday, weekOffset * 7);
       var weekDays = Core.getWeekDays(monday);
@@ -143,41 +144,48 @@
         if (dayInfo.date >= today) return;
         var daySlots = slots.filter(function (s) { return s.dayOfWeek === dayInfo.dayOfWeek; });
         daySlots.forEach(function (slot) {
-          var roster = Core.getCourseStudents(state, slot.courseId);
-          var tIdx = topicCounter[slot.courseId] || 0;
-          var topicList = topicsByCourse[slot.courseId] || ['การเรียนการสอนปกติ'];
-          var topic = topicList[tIdx % topicList.length];
-          topicCounter[slot.courseId] = tIdx + 1;
-
-          var records = {};
-          roster.forEach(function (st, stIdx) {
-            var status = 'present';
-            var note = '';
-            // Make a couple of students have realistic absences/leaves/lates
-            if (slot.courseId === 'c_sci21' && stIdx === 2) {
-              status = (tIdx % 3 === 0) ? 'present' : 'absent';
-              if (status === 'absent') note = 'ขาดเรียน';
-            } else if (slot.courseId === 'c_sci21' && stIdx === 5) {
-              status = (tIdx % 2 === 0) ? 'leave' : (tIdx % 4 === 1 ? 'absent' : 'present');
-              if (status === 'leave') note = 'ลากิจ';
-            } else if (stIdx === 1 && tIdx % 3 === 1) {
-              status = 'late';
-              note = 'มาสาย 10 นาที';
-            } else if (stIdx === 7 && tIdx % 5 === 2) {
-              status = 'leave';
-              note = 'ลาป่วย';
-            }
-            records[st.id] = { status: status, note: note };
-          });
-
-          Core.upsertSession(state, {
-            courseId: slot.courseId,
-            date: dayInfo.date,
-            periodNumber: slot.periodNumber,
-            topic: topic,
-            records: records
-          });
+          pastQueue.push({ dayInfo: dayInfo, slot: slot });
         });
+      });
+    }
+
+    // Leave the most recent 2 past slots unchecked so overdue red alerts & retroactive queue are visible immediately
+    var limit = Math.max(0, pastQueue.length - 2);
+    for (var qIdx = 0; qIdx < limit; qIdx++) {
+      var dayInfo = pastQueue[qIdx].dayInfo;
+      var slot = pastQueue[qIdx].slot;
+      var roster = Core.getCourseStudents(state, slot.courseId);
+      var tIdx = topicCounter[slot.courseId] || 0;
+      var topicList = topicsByCourse[slot.courseId] || ['การเรียนการสอนปกติ'];
+      var topic = topicList[tIdx % topicList.length];
+      topicCounter[slot.courseId] = tIdx + 1;
+
+      var records = {};
+      roster.forEach(function (st, stIdx) {
+        var status = 'present';
+        var note = '';
+        if (slot.courseId === 'c_sci21' && stIdx === 2) {
+          status = (tIdx % 3 === 0) ? 'present' : 'absent';
+          if (status === 'absent') note = 'ขาดเรียน';
+        } else if (slot.courseId === 'c_sci21' && stIdx === 5) {
+          status = (tIdx % 2 === 0) ? 'leave' : (tIdx % 4 === 1 ? 'absent' : 'present');
+          if (status === 'leave') note = 'ลากิจ';
+        } else if (stIdx === 1 && tIdx % 3 === 1) {
+          status = 'late';
+          note = 'มาสาย 10 นาที';
+        } else if (stIdx === 7 && tIdx % 5 === 2) {
+          status = 'leave';
+          note = 'ลาป่วย';
+        }
+        records[st.id] = { status: status, note: note };
+      });
+
+      Core.upsertSession(state, {
+        courseId: slot.courseId,
+        date: dayInfo.date,
+        periodNumber: slot.periodNumber,
+        topic: topic,
+        records: records
       });
     }
 

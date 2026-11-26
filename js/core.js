@@ -256,6 +256,8 @@
       date: date,
       periodNumber: periodNumber,
       topic: String(sessionData.topic || '').trim(),
+      isRetroactive: Boolean(sessionData.isRetroactive),
+      retroReason: String(sessionData.retroReason || '').trim(),
       updatedAt: new Date().toISOString(),
       records: cleanRecords
     };
@@ -290,6 +292,114 @@
     var dow = getDayOfWeek(date);
     var slot = getTimetableSlot(state, dow, periodNumber);
     return slot ? slot.courseId : null;
+  }
+
+  function getSlotAccessState(state, dayDate, periodNumber, todayISO) {
+    var today = todayISO || getTodayISO();
+    var dow = getDayOfWeek(dayDate);
+    var slot = getTimetableSlot(state, dow, periodNumber);
+    var course = slot ? getCourseById(state, slot.courseId) : null;
+
+    if (!course) {
+      return {
+        hasCourse: false,
+        course: null,
+        session: null,
+        statusColor: 'empty',
+        canClickOnTimetable: false,
+        requiresRetroactive: false,
+        isFuture: false,
+        statusLabel: ''
+      };
+    }
+
+    var session = findSession(state, course.id, dayDate, periodNumber);
+
+    if (dayDate === today) {
+      return {
+        hasCourse: true,
+        course: course,
+        session: session,
+        statusColor: session ? 'green' : 'red',
+        canClickOnTimetable: true,
+        requiresRetroactive: false,
+        isFuture: false,
+        statusLabel: session ? 'เช็คแล้ว' : 'ยังไม่เช็คชื่อ'
+      };
+    }
+
+    if (dayDate < today) {
+      return {
+        hasCourse: true,
+        course: course,
+        session: session,
+        statusColor: session ? 'green' : 'red',
+        canClickOnTimetable: false,
+        requiresRetroactive: true,
+        isFuture: false,
+        statusLabel: session ? 'เช็คแล้ว' : 'ยังไม่เช็ค · ย้อนหลังเท่านั้น'
+      };
+    }
+
+    return {
+      hasCourse: true,
+      course: course,
+      session: null,
+      statusColor: 'future',
+      canClickOnTimetable: false,
+      requiresRetroactive: false,
+      isFuture: true,
+      statusLabel: 'ยังไม่ถึงวันเรียน'
+    };
+  }
+
+  function getMissingPastSlots(state, todayISO, lookbackDays) {
+    var today = todayISO || getTodayISO();
+    var lookback = Number(lookbackDays) || 21;
+    var defaultStart = addDaysISO(today, -lookback);
+    var earliest = defaultStart;
+
+    (state.sessions || []).forEach(function (s) {
+      if (s.date && s.date < earliest) earliest = s.date;
+    });
+
+    var periodMap = {};
+    (state.periods || []).forEach(function (p) {
+      periodMap[Number(p.number)] = p.start + '-' + p.end;
+    });
+
+    var missing = [];
+    var cursor = addDaysISO(today, -1);
+    while (cursor >= earliest) {
+      var dow = getDayOfWeek(cursor);
+      if (dow >= 1 && dow <= 5) {
+        var daySlots = (state.timetable || [])
+          .filter(function (t) { return Number(t.dayOfWeek) === dow; })
+          .slice()
+          .sort(function (a, b) { return Number(a.periodNumber) - Number(b.periodNumber); });
+
+        daySlots.forEach(function (slot) {
+          var course = getCourseById(state, slot.courseId);
+          if (!course) return;
+          var ses = findSession(state, course.id, cursor, slot.periodNumber);
+          if (!ses) {
+            var dt = parseDateLocal(cursor);
+            missing.push({
+              date: cursor,
+              dateShort: formatThaiDateShort(cursor),
+              dayName: THAI_DAYS[dt.getDay()],
+              periodNumber: Number(slot.periodNumber),
+              periodTime: periodMap[Number(slot.periodNumber)] || '',
+              courseId: course.id,
+              course: course
+            });
+          }
+        });
+      }
+      cursor = addDaysISO(cursor, -1);
+    }
+
+    return missing;
   }
 
   function calculateSessionTally(records, studentList, settings) {
@@ -540,6 +650,8 @@
     deleteSession: deleteSession,
     getSuggestedPeriodForDateCourse: getSuggestedPeriodForDateCourse,
     getCourseForDatePeriod: getCourseForDatePeriod,
+    getSlotAccessState: getSlotAccessState,
+    getMissingPastSlots: getMissingPastSlots,
     calculateSessionTally: calculateSessionTally,
     calculateCourseSummary: calculateCourseSummary,
     parseStudentLines: parseStudentLines

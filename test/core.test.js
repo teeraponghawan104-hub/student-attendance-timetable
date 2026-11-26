@@ -153,3 +153,63 @@ test('parseStudentLines handles Excel tab-separated, 2-column, and plain name li
   assert.deepEqual(parsed[2], { no: 3, studentCode: '65003', fullName: 'เด็กชาย อนันต์ มั่นคง' });
   assert.deepEqual(parsed[3], { no: 4, studentCode: '', fullName: 'เด็กหญิง ปวีณา สุขใจ' });
 });
+
+test('getSlotAccessState enforces same-day clicking, red unchecked status, and retroactive past rules', () => {
+  const state = Core.createEmptyState();
+  state.courses.push({ id: 'c1', code: 'ว22101', name: 'วิทยาศาสตร์', classroom: 'ม.2/1', room: '302' });
+  // Mon P1 and Thu P3
+  Core.upsertTimetableSlot(state, { dayOfWeek: 1, periodNumber: 1, courseId: 'c1' });
+  Core.upsertTimetableSlot(state, { dayOfWeek: 4, periodNumber: 3, courseId: 'c1' });
+  Core.upsertTimetableSlot(state, { dayOfWeek: 5, periodNumber: 4, courseId: 'c1' });
+
+  const today = '2026-11-26'; // Thursday
+
+  // Today unchecked -> red & clickable
+  const todayUnchecked = Core.getSlotAccessState(state, '2026-11-26', 3, today);
+  assert.equal(todayUnchecked.statusColor, 'red');
+  assert.equal(todayUnchecked.canClickOnTimetable, true);
+  assert.equal(todayUnchecked.requiresRetroactive, false);
+
+  // Past unchecked (Mon 2026-11-23) -> red & NOT clickable on timetable (retroactive only)
+  const pastUnchecked = Core.getSlotAccessState(state, '2026-11-23', 1, today);
+  assert.equal(pastUnchecked.statusColor, 'red');
+  assert.equal(pastUnchecked.canClickOnTimetable, false);
+  assert.equal(pastUnchecked.requiresRetroactive, true);
+
+  // Future (Fri 2026-11-27) -> future & NOT clickable
+  const futureSlot = Core.getSlotAccessState(state, '2026-11-27', 4, today);
+  assert.equal(futureSlot.statusColor, 'future');
+  assert.equal(futureSlot.canClickOnTimetable, false);
+  assert.equal(futureSlot.isFuture, true);
+
+  // Save today -> turns green & still clickable today
+  Core.upsertSession(state, { courseId: 'c1', date: '2026-11-26', periodNumber: 3, records: {} });
+  const todayChecked = Core.getSlotAccessState(state, '2026-11-26', 3, today);
+  assert.equal(todayChecked.statusColor, 'green');
+  assert.equal(todayChecked.canClickOnTimetable, true);
+});
+
+test('getMissingPastSlots lists unchecked past weekday slots strictly before today', () => {
+  const state = Core.createEmptyState();
+  state.courses.push({ id: 'c1', code: 'ว22101', name: 'วิทยาศาสตร์', classroom: 'ม.2/1', room: '302' });
+  Core.upsertTimetableSlot(state, { dayOfWeek: 1, periodNumber: 1, courseId: 'c1' }); // Mon
+
+  const today = '2026-11-26'; // Thu
+  const missing = Core.getMissingPastSlots(state, today, 10);
+  assert.ok(missing.some((m) => m.date === '2026-11-23' && m.periodNumber === 1));
+  assert.ok(!missing.some((m) => m.date >= today));
+
+  // Save Mon 2026-11-23 with retroactive flag -> disappears from missing list
+  Core.upsertSession(state, {
+    courseId: 'c1',
+    date: '2026-11-23',
+    periodNumber: 1,
+    isRetroactive: true,
+    retroReason: 'ลืมเช็คชื่อ',
+    records: {}
+  });
+  const after = Core.getMissingPastSlots(state, today, 10);
+  assert.ok(!after.some((m) => m.date === '2026-11-23' && m.periodNumber === 1));
+  assert.equal(state.sessions[0].isRetroactive, true);
+  assert.equal(state.sessions[0].retroReason, 'ลืมเช็คชื่อ');
+});
