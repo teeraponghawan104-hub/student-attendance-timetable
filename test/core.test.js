@@ -1,0 +1,155 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Core = require('../js/core.js');
+
+test('parseDateLocal and Thai date formatting handle Buddhist Era accurately', () => {
+  const dt = Core.parseDateLocal('2026-11-26');
+  assert.equal(dt.getFullYear(), 2026);
+  assert.equal(dt.getMonth(), 10);
+  assert.equal(dt.getDate(), 26);
+
+  assert.equal(Core.getDayOfWeek('2026-11-26'), 4); // Thursday
+  assert.equal(Core.getDayOfWeek('2026-11-29'), 7); // Sunday
+  assert.equal(Core.formatThaiDateShort('2026-11-26'), '26 พ.ย. 69');
+  assert.equal(Core.formatThaiDateNumeric('2026-11-26'), '26/11/69');
+  assert.equal(Core.formatThaiDateFull('2026-11-26'), 'พฤหัสบดีที่ 26 พฤศจิกายน 2569');
+});
+
+test('getWeekMonday and getWeekDays return Mon-Fri for any day in the week', () => {
+  assert.equal(Core.getWeekMonday('2026-11-26'), '2026-11-23');
+  assert.equal(Core.getWeekMonday('2026-11-29'), '2026-11-23');
+  const days = Core.getWeekDays('2026-11-26');
+  assert.equal(days.length, 5);
+  assert.equal(days[0].date, '2026-11-23');
+  assert.equal(days[0].dayName, 'จันทร์');
+  assert.equal(days[4].date, '2026-11-27');
+  assert.equal(days[4].dayName, 'ศุกร์');
+});
+
+test('calculateCourseSummary computes percentages, late penalties, leave rules, and mid-term students', () => {
+  const state = Core.createEmptyState({
+    settings: {
+      minAttendancePct: 80,
+      countLateAsPresent: true,
+      latePenaltyEvery: 3,
+      countLeaveAsPresent: false
+    }
+  });
+
+  state.courses.push({ id: 'c1', code: 'ว22101', name: 'วิทยาศาสตร์', classroom: 'ม.2/1', room: '302' });
+  state.students.push(
+    { id: 's1', courseId: 'c1', no: 1, studentCode: '10001', fullName: 'เด็กชาย ก' },
+    { id: 's2', courseId: 'c1', no: 2, studentCode: '10002', fullName: 'เด็กหญิง ข' },
+    { id: 's3', courseId: 'c1', no: 3, studentCode: '10003', fullName: 'เด็กชาย ค' }
+  );
+
+  // 4 sessions, inserted out of chronological order to test sorting
+  Core.upsertSession(state, {
+    courseId: 'c1',
+    date: '2026-11-12',
+    periodNumber: 2,
+    topic: 'เรื่องที่ 2',
+    records: {
+      s1: { status: 'late', note: '' },
+      s2: { status: 'absent', note: '' },
+      s3: { status: 'present', note: '' }
+    }
+  });
+  Core.upsertSession(state, {
+    courseId: 'c1',
+    date: '2026-11-10',
+    periodNumber: 1,
+    topic: 'เรื่องที่ 1',
+    records: {
+      s1: { status: 'late', note: '' },
+      s2: { status: 'present', note: '' }
+      // s3 transferred in later: no record in session 1
+    }
+  });
+  Core.upsertSession(state, {
+    courseId: 'c1',
+    date: '2026-11-17',
+    periodNumber: 1,
+    topic: 'เรื่องที่ 3',
+    records: {
+      s1: { status: 'late', note: '' },
+      s2: { status: 'leave', note: 'ลาป่วย' },
+      s3: { status: 'present', note: '' }
+    }
+  });
+  Core.upsertSession(state, {
+    courseId: 'c1',
+    date: '2026-11-19',
+    periodNumber: 2,
+    topic: 'เรื่องที่ 4',
+    records: {
+      s1: { status: 'present', note: '' },
+      s2: { status: 'present', note: '' },
+      s3: { status: 'present', note: '' }
+    }
+  });
+
+  const summary = Core.calculateCourseSummary(state, 'c1');
+  assert.equal(summary.sessions.length, 4);
+  assert.equal(summary.sessions[0].date, '2026-11-10');
+  assert.equal(summary.sessions[3].date, '2026-11-19');
+
+  // s1: 1 present + 3 late -> base 4, penalty floor(3/3)=1 -> 3/4 = 75% (below 80%)
+  const row1 = summary.rows[0];
+  assert.equal(row1.present, 1);
+  assert.equal(row1.late, 3);
+  assert.equal(row1.penalty, 1);
+  assert.equal(row1.percentage, 75);
+  assert.equal(row1.passed, false);
+
+  // s2: 2 present + 1 leave (not counted) + 1 absent -> 2/4 = 50% (below 80%)
+  const row2 = summary.rows[1];
+  assert.equal(row2.percentage, 50);
+  assert.equal(row2.passed, false);
+
+  // s3: missing session 1 -> recorded 3 sessions, 3 present -> 100%
+  const row3 = summary.rows[2];
+  assert.equal(row3.recordedSessions, 3);
+  assert.equal(row3.cells[0].symbol, '-');
+  assert.equal(row3.percentage, 100);
+  assert.equal(row3.passed, true);
+
+  assert.equal(summary.stats.belowThresholdCount, 2);
+});
+
+test('upsertSession overwrites existing session for same courseId, date, periodNumber', () => {
+  const state = Core.createEmptyState();
+  Core.upsertSession(state, {
+    courseId: 'c1',
+    date: '2026-11-26',
+    periodNumber: 3,
+    topic: 'เดิม',
+    records: { s1: { status: 'present', note: '' } }
+  });
+  Core.upsertSession(state, {
+    courseId: 'c1',
+    date: '2026-11-26',
+    periodNumber: 3,
+    topic: 'แก้ไขแล้ว',
+    records: { s1: { status: 'absent', note: 'ไม่มา' } }
+  });
+  assert.equal(state.sessions.length, 1);
+  assert.equal(state.sessions[0].topic, 'แก้ไขแล้ว');
+  assert.equal(state.sessions[0].records.s1.status, 'absent');
+});
+
+test('parseStudentLines handles Excel tab-separated, 2-column, and plain name lists', () => {
+  const raw = [
+    '1\t65001\tเด็กชาย\tสมชาย\tใจดี',
+    '2\t65002\tเด็กหญิง สมหญิง รักเรียน',
+    '65003\tเด็กชาย อนันต์ มั่นคง',
+    'เด็กหญิง ปวีณา สุขใจ'
+  ].join('\n');
+
+  const parsed = Core.parseStudentLines(raw, 0);
+  assert.equal(parsed.length, 4);
+  assert.deepEqual(parsed[0], { no: 1, studentCode: '65001', fullName: 'เด็กชาย สมชาย ใจดี' });
+  assert.deepEqual(parsed[1], { no: 2, studentCode: '65002', fullName: 'เด็กหญิง สมหญิง รักเรียน' });
+  assert.deepEqual(parsed[2], { no: 3, studentCode: '65003', fullName: 'เด็กชาย อนันต์ มั่นคง' });
+  assert.deepEqual(parsed[3], { no: 4, studentCode: '', fullName: 'เด็กหญิง ปวีณา สุขใจ' });
+});

@@ -1,0 +1,553 @@
+(function (root) {
+  'use strict';
+
+  var STATUS_META = {
+    present: { key: 'present', label: 'มา', short: 'ม' },
+    late: { key: 'late', label: 'สาย', short: 'ส' },
+    leave: { key: 'leave', label: 'ลา', short: 'ล' },
+    absent: { key: 'absent', label: 'ขาด', short: 'ข' }
+  };
+
+  var THAI_DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+  var THAI_DAYS_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+  var THAI_MONTHS_SHORT = [
+    'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+    'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
+  ];
+  var THAI_MONTHS_FULL = [
+    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+  ];
+
+  var DEFAULT_PERIODS = [
+    { number: 1, start: '08:30', end: '09:20' },
+    { number: 2, start: '09:20', end: '10:10' },
+    { number: 3, start: '10:20', end: '11:10' },
+    { number: 4, start: '11:10', end: '12:00' },
+    { number: 5, start: '12:50', end: '13:40' },
+    { number: 6, start: '13:40', end: '14:30' },
+    { number: 7, start: '14:30', end: '15:20' },
+    { number: 8, start: '15:20', end: '16:10' }
+  ];
+
+  var DEFAULT_SETTINGS = {
+    schoolName: 'โรงเรียนมัธยมสาธิต',
+    teacherName: 'ครูผู้สอน',
+    semester: '2',
+    academicYear: '2569',
+    minAttendancePct: 80,
+    countLateAsPresent: true,
+    latePenaltyEvery: 0,
+    countLeaveAsPresent: false,
+    lunchAfterPeriod: 4
+  };
+
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function parseDateLocal(dateStr) {
+    if (!dateStr || typeof dateStr !== 'string') return null;
+    var parts = dateStr.split('-');
+    if (parts.length !== 3) return null;
+    var y = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10);
+    var d = parseInt(parts[2], 10);
+    if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+    var dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+      return null;
+    }
+    return dt;
+  }
+
+  function formatDateISO(dateObj) {
+    return (
+      dateObj.getFullYear() +
+      '-' +
+      pad2(dateObj.getMonth() + 1) +
+      '-' +
+      pad2(dateObj.getDate())
+    );
+  }
+
+  function getTodayISO() {
+    return formatDateISO(new Date());
+  }
+
+  function addDaysISO(dateStr, delta) {
+    var dt = parseDateLocal(dateStr);
+    if (!dt) return dateStr;
+    dt.setDate(dt.getDate() + delta);
+    return formatDateISO(dt);
+  }
+
+  function getDayOfWeek(dateStr) {
+    var dt = parseDateLocal(dateStr);
+    if (!dt) return 1;
+    var jsDay = dt.getDay();
+    return jsDay === 0 ? 7 : jsDay;
+  }
+
+  function getWeekMonday(dateStr) {
+    var dt = parseDateLocal(dateStr) || new Date();
+    var iso = formatDateISO(dt);
+    var dow = getDayOfWeek(iso);
+    var diff = dow === 7 ? -6 : 1 - dow;
+    return addDaysISO(iso, diff);
+  }
+
+  function formatThaiDateShort(dateStr) {
+    var dt = parseDateLocal(dateStr);
+    if (!dt) return dateStr || '';
+    var d = dt.getDate();
+    var m = THAI_MONTHS_SHORT[dt.getMonth()];
+    var beShort = String((dt.getFullYear() + 543) % 100).padStart(2, '0');
+    return d + ' ' + m + ' ' + beShort;
+  }
+
+  function formatThaiDateNumeric(dateStr) {
+    var dt = parseDateLocal(dateStr);
+    if (!dt) return dateStr || '';
+    var d = pad2(dt.getDate());
+    var m = pad2(dt.getMonth() + 1);
+    var beShort = String((dt.getFullYear() + 543) % 100).padStart(2, '0');
+    return d + '/' + m + '/' + beShort;
+  }
+
+  function formatThaiDateFull(dateStr) {
+    var dt = parseDateLocal(dateStr);
+    if (!dt) return dateStr || '';
+    var dayName = THAI_DAYS[dt.getDay()];
+    var d = dt.getDate();
+    var m = THAI_MONTHS_FULL[dt.getMonth()];
+    var be = dt.getFullYear() + 543;
+    return dayName + 'ที่ ' + d + ' ' + m + ' ' + be;
+  }
+
+  function getWeekDays(mondayDateStr) {
+    var mon = getWeekMonday(mondayDateStr);
+    var days = [];
+    for (var i = 0; i < 5; i++) {
+      var date = addDaysISO(mon, i);
+      var dt = parseDateLocal(date);
+      days.push({
+        dayOfWeek: i + 1,
+        date: date,
+        dayName: THAI_DAYS[dt.getDay()],
+        dayShort: THAI_DAYS_SHORT[dt.getDay()],
+        dateShort: formatThaiDateShort(date)
+      });
+    }
+    return days;
+  }
+
+  function createId(prefix) {
+    var rand = Math.random().toString(36).slice(2, 7);
+    return (prefix || 'id') + '_' + Date.now().toString(36) + '_' + rand;
+  }
+
+  function clonePeriods(periods) {
+    return (periods || DEFAULT_PERIODS).map(function (p) {
+      return { number: Number(p.number), start: String(p.start || ''), end: String(p.end || '') };
+    });
+  }
+
+  function createEmptyState(overrides) {
+    var base = {
+      schemaVersion: 1,
+      settings: Object.assign({}, DEFAULT_SETTINGS),
+      periods: clonePeriods(DEFAULT_PERIODS),
+      courses: [],
+      students: [],
+      timetable: [],
+      sessions: []
+    };
+    if (overrides && typeof overrides === 'object') {
+      if (overrides.settings) {
+        base.settings = Object.assign({}, base.settings, overrides.settings);
+      }
+      if (Array.isArray(overrides.periods)) base.periods = clonePeriods(overrides.periods);
+      if (Array.isArray(overrides.courses)) base.courses = overrides.courses;
+      if (Array.isArray(overrides.students)) base.students = overrides.students;
+      if (Array.isArray(overrides.timetable)) base.timetable = overrides.timetable;
+      if (Array.isArray(overrides.sessions)) base.sessions = overrides.sessions;
+    }
+    return base;
+  }
+
+  function getCourseById(state, courseId) {
+    return (state.courses || []).find(function (c) { return c.id === courseId; }) || null;
+  }
+
+  function getCourseStudents(state, courseId) {
+    return (state.students || [])
+      .filter(function (s) { return s.courseId === courseId; })
+      .slice()
+      .sort(function (a, b) {
+        var noDiff = (Number(a.no) || 0) - (Number(b.no) || 0);
+        if (noDiff !== 0) return noDiff;
+        return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'th');
+      });
+  }
+
+  function getTimetableSlot(state, dayOfWeek, periodNumber) {
+    return (state.timetable || []).find(function (t) {
+      return Number(t.dayOfWeek) === Number(dayOfWeek) && Number(t.periodNumber) === Number(periodNumber);
+    }) || null;
+  }
+
+  function upsertTimetableSlot(state, slotData) {
+    var dayOfWeek = Number(slotData.dayOfWeek);
+    var periodNumber = Number(slotData.periodNumber);
+    var existingIdx = (state.timetable || []).findIndex(function (t) {
+      return Number(t.dayOfWeek) === dayOfWeek && Number(t.periodNumber) === periodNumber;
+    });
+    var nextSlot = {
+      id: existingIdx >= 0 ? state.timetable[existingIdx].id : createId('tt'),
+      dayOfWeek: dayOfWeek,
+      periodNumber: periodNumber,
+      courseId: slotData.courseId,
+      note: String(slotData.note || '').trim()
+    };
+    if (existingIdx >= 0) {
+      state.timetable[existingIdx] = nextSlot;
+    } else {
+      state.timetable.push(nextSlot);
+    }
+    return nextSlot;
+  }
+
+  function removeTimetableSlot(state, dayOfWeek, periodNumber) {
+    state.timetable = (state.timetable || []).filter(function (t) {
+      return !(Number(t.dayOfWeek) === Number(dayOfWeek) && Number(t.periodNumber) === Number(periodNumber));
+    });
+  }
+
+  function findSession(state, courseId, date, periodNumber) {
+    return (state.sessions || []).find(function (s) {
+      return s.courseId === courseId && s.date === date && Number(s.periodNumber) === Number(periodNumber);
+    }) || null;
+  }
+
+  function upsertSession(state, sessionData) {
+    var courseId = sessionData.courseId;
+    var date = sessionData.date;
+    var periodNumber = Number(sessionData.periodNumber);
+    var idx = (state.sessions || []).findIndex(function (s) {
+      return s.courseId === courseId && s.date === date && Number(s.periodNumber) === periodNumber;
+    });
+
+    var cleanRecords = {};
+    var rawRecords = sessionData.records || {};
+    Object.keys(rawRecords).forEach(function (studentId) {
+      var rec = rawRecords[studentId];
+      if (!rec) return;
+      var status = STATUS_META[rec.status] ? rec.status : 'present';
+      cleanRecords[studentId] = {
+        status: status,
+        note: String(rec.note || '').trim()
+      };
+    });
+
+    var nextSession = {
+      id: idx >= 0 ? state.sessions[idx].id : createId('ses'),
+      courseId: courseId,
+      date: date,
+      periodNumber: periodNumber,
+      topic: String(sessionData.topic || '').trim(),
+      updatedAt: new Date().toISOString(),
+      records: cleanRecords
+    };
+
+    if (idx >= 0) {
+      state.sessions[idx] = nextSession;
+    } else {
+      state.sessions.push(nextSession);
+    }
+    return nextSession;
+  }
+
+  function deleteSession(state, courseId, date, periodNumber) {
+    var before = (state.sessions || []).length;
+    state.sessions = (state.sessions || []).filter(function (s) {
+      return !(s.courseId === courseId && s.date === date && Number(s.periodNumber) === Number(periodNumber));
+    });
+    return state.sessions.length !== before;
+  }
+
+  function getSuggestedPeriodForDateCourse(state, courseId, date) {
+    var dow = getDayOfWeek(date);
+    var matches = (state.timetable || [])
+      .filter(function (t) {
+        return Number(t.dayOfWeek) === dow && t.courseId === courseId;
+      })
+      .sort(function (a, b) { return Number(a.periodNumber) - Number(b.periodNumber); });
+    return matches.length > 0 ? Number(matches[0].periodNumber) : 1;
+  }
+
+  function getCourseForDatePeriod(state, date, periodNumber) {
+    var dow = getDayOfWeek(date);
+    var slot = getTimetableSlot(state, dow, periodNumber);
+    return slot ? slot.courseId : null;
+  }
+
+  function calculateSessionTally(records, studentList, settings) {
+    var cfg = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    var counts = { present: 0, late: 0, leave: 0, absent: 0, total: 0 };
+    (studentList || []).forEach(function (st) {
+      var rec = records && records[st.id];
+      var status = rec && STATUS_META[rec.status] ? rec.status : 'present';
+      counts[status] += 1;
+      counts.total += 1;
+    });
+    var attended = counts.present + (cfg.countLateAsPresent ? counts.late : 0) + (cfg.countLeaveAsPresent ? counts.leave : 0);
+    counts.attendancePct = counts.total > 0 ? Number(((attended / counts.total) * 100).toFixed(2)) : 0;
+    return counts;
+  }
+
+  function calculateCourseSummary(state, courseId, filter) {
+    var f = filter || {};
+    var settings = Object.assign({}, DEFAULT_SETTINGS, (state && state.settings) || {});
+    var students = getCourseStudents(state, courseId);
+
+    var sessions = (state.sessions || [])
+      .filter(function (s) {
+        if (s.courseId !== courseId) return false;
+        if (f.startDate && s.date < f.startDate) return false;
+        if (f.endDate && s.date > f.endDate) return false;
+        return true;
+      })
+      .slice()
+      .sort(function (a, b) {
+        if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+        return Number(a.periodNumber) - Number(b.periodNumber);
+      });
+
+    var sessionSummaries = sessions.map(function (ses) {
+      var counts = { present: 0, late: 0, leave: 0, absent: 0, recorded: 0 };
+      students.forEach(function (st) {
+        var rec = ses.records && ses.records[st.id];
+        if (!rec || !STATUS_META[rec.status]) return;
+        counts[rec.status] += 1;
+        counts.recorded += 1;
+      });
+      var attended = counts.present + (settings.countLateAsPresent ? counts.late : 0) + (settings.countLeaveAsPresent ? counts.leave : 0);
+      var pct = counts.recorded > 0 ? Number(((attended / counts.recorded) * 100).toFixed(2)) : 0;
+      return {
+        id: ses.id,
+        date: ses.date,
+        dateShort: formatThaiDateShort(ses.date),
+        dateNumeric: formatThaiDateNumeric(ses.date),
+        dayShort: THAI_DAYS_SHORT[(parseDateLocal(ses.date) || new Date()).getDay()],
+        periodNumber: Number(ses.periodNumber),
+        topic: ses.topic || '',
+        present: counts.present,
+        late: counts.late,
+        leave: counts.leave,
+        absent: counts.absent,
+        recorded: counts.recorded,
+        attendancePct: pct
+      };
+    });
+
+    var rows = students.map(function (student) {
+      var present = 0;
+      var late = 0;
+      var leave = 0;
+      var absent = 0;
+      var recordedSessions = 0;
+
+      var cells = sessions.map(function (ses) {
+        var rec = ses.records && ses.records[student.id];
+        if (!rec || !STATUS_META[rec.status]) {
+          return {
+            sessionId: ses.id,
+            date: ses.date,
+            periodNumber: Number(ses.periodNumber),
+            status: null,
+            symbol: '-',
+            note: ''
+          };
+        }
+        recordedSessions += 1;
+        if (rec.status === 'present') present += 1;
+        else if (rec.status === 'late') late += 1;
+        else if (rec.status === 'leave') leave += 1;
+        else if (rec.status === 'absent') absent += 1;
+
+        return {
+          sessionId: ses.id,
+          date: ses.date,
+          periodNumber: Number(ses.periodNumber),
+          status: rec.status,
+          symbol: STATUS_META[rec.status].short,
+          note: rec.note || ''
+        };
+      });
+
+      var baseAttended =
+        present +
+        (settings.countLateAsPresent ? late : 0) +
+        (settings.countLeaveAsPresent ? leave : 0);
+      var penaltyEvery = Number(settings.latePenaltyEvery) || 0;
+      var penalty = penaltyEvery > 0 ? Math.floor(late / penaltyEvery) : 0;
+      var attendedUnits = Math.max(0, Math.min(recordedSessions, baseAttended - penalty));
+
+      var percentage = recordedSessions > 0
+        ? Number(((attendedUnits / recordedSessions) * 100).toFixed(2))
+        : null;
+      var minPct = Number(settings.minAttendancePct) || 80;
+      var passed = percentage === null ? true : percentage >= minPct;
+
+      return {
+        student: student,
+        cells: cells,
+        recordedSessions: recordedSessions,
+        present: present,
+        late: late,
+        leave: leave,
+        absent: absent,
+        attendedUnits: attendedUnits,
+        penalty: penalty,
+        percentage: percentage,
+        passed: passed
+      };
+    });
+
+    var rowsWithData = rows.filter(function (r) { return r.percentage !== null; });
+    var avgPct = rowsWithData.length > 0
+      ? Number((rowsWithData.reduce(function (sum, r) { return sum + r.percentage; }, 0) / rowsWithData.length).toFixed(2))
+      : null;
+    var belowThresholdCount = rowsWithData.filter(function (r) { return !r.passed; }).length;
+
+    return {
+      course: getCourseById(state, courseId),
+      settings: settings,
+      sessions: sessionSummaries,
+      rows: rows,
+      stats: {
+        totalSessions: sessions.length,
+        studentCount: students.length,
+        averagePct: avgPct,
+        belowThresholdCount: belowThresholdCount
+      }
+    };
+  }
+
+  function parseStudentLines(rawText, existingMaxNo) {
+    var lines = String(rawText || '')
+      .split(/\r?\n/)
+      .map(function (line) { return line.trim(); })
+      .filter(Boolean);
+
+    var nextNo = Number(existingMaxNo) || 0;
+    var parsed = [];
+
+    lines.forEach(function (line) {
+      var cols;
+      if (line.indexOf('\t') !== -1) {
+        cols = line.split('\t').map(function (c) { return c.trim(); }).filter(Boolean);
+      } else if (line.indexOf(',') !== -1) {
+        cols = line.split(',').map(function (c) { return c.trim(); }).filter(Boolean);
+      } else {
+        cols = line.split(/\s{2,}/).map(function (c) { return c.trim(); }).filter(Boolean);
+        if (cols.length === 1) {
+          var spaceMatch = line.match(/^(\d{1,12})\s+(.+)$/);
+          if (spaceMatch) {
+            cols = [spaceMatch[1], spaceMatch[2].trim()];
+          }
+        }
+      }
+
+      if (!cols || cols.length === 0) return;
+
+      var no = 0;
+      var studentCode = '';
+      var fullName = '';
+
+      if (cols.length >= 3) {
+        var parsedNo = parseInt(cols[0], 10);
+        if (!isNaN(parsedNo) && parsedNo > 0 && parsedNo < 1000) {
+          no = parsedNo;
+          nextNo = Math.max(nextNo, no);
+        } else {
+          nextNo += 1;
+          no = nextNo;
+        }
+        studentCode = cols[1];
+        fullName = cols.slice(2).join(' ').trim();
+      } else if (cols.length === 2) {
+        if (/^\d{1,2}$/.test(cols[0])) {
+          no = parseInt(cols[0], 10);
+          nextNo = Math.max(nextNo, no);
+          fullName = cols[1];
+        } else if (/^[A-Za-z0-9-]{3,}$/.test(cols[0])) {
+          nextNo += 1;
+          no = nextNo;
+          studentCode = cols[0];
+          fullName = cols[1];
+        } else {
+          nextNo += 1;
+          no = nextNo;
+          fullName = cols.join(' ');
+        }
+      } else {
+        nextNo += 1;
+        no = nextNo;
+        fullName = cols[0];
+      }
+
+      if (fullName) {
+        parsed.push({
+          no: no,
+          studentCode: studentCode,
+          fullName: fullName
+        });
+      }
+    });
+
+    return parsed;
+  }
+
+  var api = {
+    STATUS_META: STATUS_META,
+    THAI_DAYS: THAI_DAYS,
+    THAI_DAYS_SHORT: THAI_DAYS_SHORT,
+    THAI_MONTHS_SHORT: THAI_MONTHS_SHORT,
+    THAI_MONTHS_FULL: THAI_MONTHS_FULL,
+    DEFAULT_PERIODS: DEFAULT_PERIODS,
+    DEFAULT_SETTINGS: DEFAULT_SETTINGS,
+    parseDateLocal: parseDateLocal,
+    formatDateISO: formatDateISO,
+    getTodayISO: getTodayISO,
+    addDaysISO: addDaysISO,
+    getDayOfWeek: getDayOfWeek,
+    getWeekMonday: getWeekMonday,
+    getWeekDays: getWeekDays,
+    formatThaiDateShort: formatThaiDateShort,
+    formatThaiDateNumeric: formatThaiDateNumeric,
+    formatThaiDateFull: formatThaiDateFull,
+    createId: createId,
+    createEmptyState: createEmptyState,
+    getCourseById: getCourseById,
+    getCourseStudents: getCourseStudents,
+    getTimetableSlot: getTimetableSlot,
+    upsertTimetableSlot: upsertTimetableSlot,
+    removeTimetableSlot: removeTimetableSlot,
+    findSession: findSession,
+    upsertSession: upsertSession,
+    deleteSession: deleteSession,
+    getSuggestedPeriodForDateCourse: getSuggestedPeriodForDateCourse,
+    getCourseForDatePeriod: getCourseForDatePeriod,
+    calculateSessionTally: calculateSessionTally,
+    calculateCourseSummary: calculateCourseSummary,
+    parseStudentLines: parseStudentLines
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  root.AttendanceApp = root.AttendanceApp || {};
+  root.AttendanceApp.Core = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>สมุดบันทึกเวลาเรียนตามตารางสอน</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <script defer src="vendor/xlsx.full.min.js"></script>
+  <script defer src="vendor/html2canvas.min.js"></script>
+  <script defer src="vendor/jspdf.umd.min.js"></script>
+  <script defer src="js/core.js"></script>
+  <script defer src="js/seed.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/export.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <header class="app-header no-print">
+    <div class="container header-inner">
+      <div class="brand-block">
+        <h1 class="app-title">สมุดบันทึกเวลาเรียนตามตารางสอน</h1>
+        <p id="header-meta" class="app-subtitle" title="คลิกเพื่อแก้ไขข้อมูลสถานศึกษาและครูผู้สอน">กำลังโหลดข้อมูล...</p>
+      </div>
+      <div class="header-status">
+        <span id="save-indicator" class="save-indicator">บันทึกอัตโนมัติในเบราว์เซอร์</span>
+      </div>
+    </div>
+    <nav class="nav-tabs-wrap">
+      <div class="container">
+        <ul class="nav-tabs" role="tablist">
+          <li><button type="button" class="nav-tab is-active" data-tab="timetable">ตารางสอน</button></li>
+          <li><button type="button" class="nav-tab" data-tab="rollcall">เช็คชื่อรายคาบ</button></li>
+          <li><button type="button" class="nav-tab" data-tab="summary">สรุปและตารางย้อนหลัง</button></li>
+          <li><button type="button" class="nav-tab" data-tab="setup">รายวิชา นักเรียน และตั้งค่า</button></li>
+        </ul>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <!-- TAB 1: TIMETABLE -->
+    <section id="tab-timetable" class="tab-panel is-active">
+      <div class="panel-toolbar no-print">
+        <div class="toolbar-group">
+          <button type="button" id="btn-prev-week" class="btn btn-secondary">‹ สัปดาห์ก่อน</button>
+          <input type="date" id="timetable-week-date" class="input input-date" aria-label="เลือกสัปดาห์">
+          <button type="button" id="btn-this-week" class="btn btn-secondary">สัปดาห์ปัจจุบัน</button>
+          <button type="button" id="btn-next-week" class="btn btn-secondary">สัปดาห์ถัดไป ›</button>
+        </div>
+        <div class="toolbar-group">
+          <span id="week-range-label" class="muted-label"></span>
+          <button type="button" id="btn-toggle-tt-edit" class="btn btn-outline">จัดการช่องตารางสอน</button>
+        </div>
+      </div>
+
+      <div id="tt-edit-banner" class="notice-bar is-hidden no-print">
+        <span>โหมดจัดการตารางสอน: คลิกที่ช่องวันและคาบเรียนที่ต้องการเพื่อกำหนด เปลี่ยน หรือลบรายวิชา</span>
+        <button type="button" id="btn-done-tt-edit" class="btn btn-sm btn-primary">เสร็จสิ้น</button>
+      </div>
+
+      <div class="card">
+        <div class="table-scroll">
+          <table class="timetable-grid" id="timetable-table"></table>
+        </div>
+      </div>
+      <p class="helper-note no-print">คลิกที่คาบเรียนในตารางเพื่อเปิดหน้าเช็คชื่อของวันและคาบนั้นโดยตรง (สามารถย้อนกลับไปดูหรือแก้ไขสัปดาห์ที่ผ่านมาได้)</p>
+    </section>
+
+    <!-- TAB 2: ROLL CALL -->
+    <section id="tab-rollcall" class="tab-panel">
+      <div class="card card-padded no-print">
+        <div class="rollcall-controls">
+          <div class="field">
+            <label for="rc-date">วันที่เรียน</label>
+            <input type="date" id="rc-date" class="input">
+            <span id="rc-date-thai" class="field-hint"></span>
+          </div>
+          <div class="field field-grow">
+            <label for="rc-course">รายวิชา / ชั้นเรียน</label>
+            <select id="rc-course" class="input"></select>
+          </div>
+          <div class="field">
+            <label for="rc-period">คาบที่</label>
+            <select id="rc-period" class="input"></select>
+          </div>
+          <div class="field field-grow">
+            <label for="rc-topic">หัวข้อที่สอน / บันทึกประจำคาบ</label>
+            <input type="text" id="rc-topic" class="input" placeholder="เช่น บทที่ 1 ระบบนิเวศ">
+          </div>
+        </div>
+
+        <div class="rollcall-actions">
+          <div class="toolbar-group">
+            <button type="button" id="btn-mark-all-present" class="btn btn-secondary">เช็ค "มา" ทั้งห้อง</button>
+            <button type="button" id="btn-reset-rollcall" class="btn btn-secondary">คืนค่าเริ่มต้น</button>
+            <span id="rc-session-badge" class="status-tag"></span>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" id="btn-delete-session" class="btn btn-danger-outline is-hidden">ลบข้อมูลคาบนี้</button>
+            <button type="button" id="btn-save-rollcall" class="btn btn-primary">บันทึกการเช็คชื่อ</button>
+          </div>
+        </div>
+
+        <div id="rc-tally-bar" class="tally-strip"></div>
+      </div>
+
+      <div class="card">
+        <div class="table-scroll">
+          <table class="ledger-table" id="rollcall-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SUMMARY & HISTORICAL MATRIX -->
+    <section id="tab-summary" class="tab-panel">
+      <div class="card card-padded no-print">
+        <div class="summary-filters">
+          <div class="field field-grow">
+            <label for="sum-course">รายวิชา / ชั้นเรียน</label>
+            <select id="sum-course" class="input"></select>
+          </div>
+          <div class="field">
+            <label for="sum-start">ตั้งแต่วันที่</label>
+            <input type="date" id="sum-start" class="input">
+          </div>
+          <div class="field">
+            <label for="sum-end">ถึงวันที่</label>
+            <input type="date" id="sum-end" class="input">
+          </div>
+          <div class="field">
+            <label for="sum-search">ค้นหานักเรียน</label>
+            <input type="text" id="sum-search" class="input" placeholder="ชื่อ หรือ รหัส">
+          </div>
+          <div class="field field-checkbox">
+            <label class="checkbox-label">
+              <input type="checkbox" id="sum-only-below">
+              <span>เฉพาะต่ำกว่าเกณฑ์</span>
+            </label>
+            <button type="button" id="btn-clear-sum-dates" class="btn btn-link">ล้างช่วงวันที่</button>
+          </div>
+        </div>
+
+        <div class="summary-subbar">
+          <div class="segmented" role="group" aria-label="มุมมองตาราง">
+            <button type="button" class="seg-btn is-active" data-view="matrix">ตารางสรุปพร้อมประวัติรายคาบ</button>
+            <button type="button" class="seg-btn" data-view="compact">เฉพาะตารางสรุปร้อยละ</button>
+            <button type="button" class="seg-btn" data-view="log">บันทึกการสอนแต่ละคาบ</button>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" id="btn-export-xlsx" class="btn btn-secondary">ส่งออก Excel (.xlsx)</button>
+            <button type="button" id="btn-export-all-xlsx" class="btn btn-secondary">ส่งออกทุกวิชา (.xlsx)</button>
+            <button type="button" id="btn-export-pdf-matrix" class="btn btn-secondary">ส่งออก PDF (ตารางรายคาบ)</button>
+            <button type="button" id="btn-export-pdf-summary" class="btn btn-secondary">ส่งออก PDF (สรุปร้อยละ)</button>
+            <button type="button" id="btn-print-summary" class="btn btn-outline">พิมพ์หน้านี้</button>
+          </div>
+        </div>
+
+        <div id="sum-stats-strip" class="stats-strip"></div>
+      </div>
+
+      <div class="card">
+        <div class="print-only-header" id="print-header"></div>
+        <div class="table-scroll" id="summary-table-wrap">
+          <table class="ledger-table" id="summary-table"></table>
+        </div>
+      </div>
+      <p class="helper-note no-print">คลิกที่หัวคอลัมน์วันที่/คาบ ในตารางประวัติ เพื่อเปิดดูหรือแก้ไขการเช็คชื่อของคาบนั้นย้อนหลัง</p>
+    </section>
+
+    <!-- TAB 4: SETUP (COURSES, STUDENTS, SETTINGS, BACKUP) -->
+    <section id="tab-setup" class="tab-panel">
+      <div class="setup-grid">
+        <div class="setup-col">
+          <div class="card card-padded">
+            <div class="section-head">
+              <h2>รายวิชาและชั้นเรียน</h2>
+              <button type="button" id="btn-add-course" class="btn btn-sm btn-primary">+ เพิ่มรายวิชา</button>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table" id="courses-table"></table>
+            </div>
+          </div>
+
+          <div class="card card-padded">
+            <div class="section-head">
+              <h2>รายชื่อนักเรียนในวิชา</h2>
+              <div class="toolbar-group">
+                <select id="setup-student-course" class="input input-sm"></select>
+                <button type="button" id="btn-add-student" class="btn btn-sm btn-secondary">+ เพิ่มทีละคน</button>
+                <button type="button" id="btn-bulk-students" class="btn btn-sm btn-primary">วางรายชื่อจาก Excel</button>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table" id="students-table"></table>
+            </div>
+          </div>
+        </div>
+
+        <div class="setup-col">
+          <div class="card card-padded">
+            <h2>ข้อมูลสถานศึกษาและเกณฑ์เวลาเรียน</h2>
+            <form id="settings-form" class="form-stack">
+              <div class="field">
+                <label for="set-school">ชื่อสถานศึกษา</label>
+                <input type="text" id="set-school" class="input" required>
+              </div>
+              <div class="field">
+                <label for="set-teacher">ชื่อครูผู้สอน</label>
+                <input type="text" id="set-teacher" class="input" required>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="set-semester">ภาคเรียนที่</label>
+                  <input type="text" id="set-semester" class="input" required>
+                </div>
+                <div class="field">
+                  <label for="set-year">ปีการศึกษา (พ.ศ.)</label>
+                  <input type="text" id="set-year" class="input" required>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="set-min-pct">เกณฑ์เวลาเรียนขั้นต่ำ (%)</label>
+                  <input type="number" id="set-min-pct" class="input" min="0" max="100" step="1" required>
+                </div>
+                <div class="field">
+                  <label for="set-late-penalty">หักสายทุก ๆ กี่ครั้ง = ขาด 1 คาบ (0 = ไม่หัก)</label>
+                  <input type="number" id="set-late-penalty" class="input" min="0" max="20" step="1" required>
+                </div>
+              </div>
+              <div class="checkbox-stack">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="set-late-present">
+                  <span>นับ "มาสาย" เป็นการเข้าเรียน</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="set-leave-present">
+                  <span>นับ "ลา" เป็นการเข้าเรียน</span>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">บันทึกการตั้งค่า</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card card-padded">
+            <h2>เวลาเรียนแต่ละคาบ (จันทร์–ศุกร์)</h2>
+            <div class="table-scroll">
+              <table class="ledger-table" id="periods-table"></table>
+            </div>
+            <div class="form-actions">
+              <button type="button" id="btn-save-periods" class="btn btn-secondary">บันทึกเวลาเรียน</button>
+            </div>
+          </div>
+
+          <div class="card card-padded">
+            <h2>สำรองและกู้คืนข้อมูล</h2>
+            <p class="helper-note">ข้อมูลทั้งหมดถูกเก็บในเบราว์เซอร์ของคุณ แนะนำให้ส่งออกไฟล์สำรองข้อมูล (.json) เก็บไว้เป็นระยะ</p>
+            <div class="backup-actions">
+              <button type="button" id="btn-backup-json" class="btn btn-secondary">ดาวน์โหลดไฟล์สำรองข้อมูล (.json)</button>
+              <label class="btn btn-secondary file-btn">
+                นำเข้าไฟล์สำรองข้อมูล (.json)
+                <input type="file" id="input-restore-json" accept=".json,application/json" hidden>
+              </label>
+              <button type="button" id="btn-clear-sample" class="btn btn-danger-outline">เริ่มใช้งานจริง (ล้างข้อมูลตัวอย่าง)</button>
+              <button type="button" id="btn-load-sample" class="btn btn-link">โหลดข้อมูลตัวอย่าง</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop is-hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title">จัดการข้อมูล</h3>
+        <button type="button" id="modal-close" class="modal-close" aria-label="ปิด">×</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
+</body>
+</html>

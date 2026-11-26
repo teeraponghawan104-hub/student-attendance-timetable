@@ -1,0 +1,16 @@
+{
+  "name": "student-attendance-timetable",
+  "version": "1.0.0",
+  "description": "เว็บแอปเช็คชื่อนักเรียนตามตารางสอน บันทึกร้อยละเวลาเรียน สรุปตารางย้อนหลัง และส่งออก PDF/Excel",
+  "main": "index.html",
+  "scripts": {
+    "start": "node scripts/dev-server.js",
+    "test": "node --test test/core.test.js"
+  },
+  "devDependencies": {
+    "html2canvas": "^1.4.1",
+    "jspdf": "^2.5.2",
+    "xlsx": "^0.18.5"
+  },
+  "license": "MIT"
+}
