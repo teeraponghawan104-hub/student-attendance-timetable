@@ -13,6 +13,11 @@
   var ui = {
     activeTab: 'timetable',
     timetableMonday: Core.getWeekMonday(Core.getTodayISO()),
+    mobileDayOfWeek: (function () {
+      var d = Core.getDayOfWeek(Core.getTodayISO());
+      return d >= 1 && d <= 5 ? d : 1;
+    })(),
+    mobileShowFullGrid: false,
 
     rcOpen: false,
     rcReturnTab: 'timetable',
@@ -68,7 +73,7 @@
     el.className = 'sync-badge' + (state === 'saving' ? ' is-saving' : (state === 'error' ? ' is-error' : ''));
     var dotClass = state === 'saving' ? 'dot' : (state === 'error' ? 'dot dot-red' : 'dot dot-green');
     var label = customLabel || (state === 'saving' ? 'กำลังบันทึกลงฐานข้อมูล...' : (state === 'error' ? 'เชื่อมต่อฐานข้อมูลขัดข้อง' : 'ฐานข้อมูลออนไลน์'));
-    el.innerHTML = '<span class="' + dotClass + '"></span>' + escapeHtml(label);
+    el.innerHTML = '<span class="' + dotClass + '"></span><span class="sync-text">' + escapeHtml(label) + '</span>';
   }
 
   var isSavingDb = false;
@@ -228,6 +233,66 @@
     tbody += '</tbody>';
 
     $('timetable-table').innerHTML = thead + tbody;
+    renderMobileTimetable(days, today, periods);
+  }
+
+  function renderMobileTimetable(days, today, periods) {
+    var gridCard = $('timetable-grid-card');
+    var fullBtn = $('btn-mobile-full-grid');
+    if (gridCard) gridCard.classList.toggle('show-full-grid', ui.mobileShowFullGrid);
+    if (fullBtn) fullBtn.textContent = ui.mobileShowFullGrid ? 'ซ่อนตารางเต็ม' : 'ดูตารางเต็ม';
+
+    var pillsEl = $('mobile-day-pills');
+    var listEl = $('mobile-tt-list');
+    if (!pillsEl || !listEl) return;
+
+    pillsEl.innerHTML = days.map(function (day) {
+      var isActive = day.dayOfWeek === ui.mobileDayOfWeek;
+      var isToday = day.date === today;
+      var cls = 'mobile-day-pill' + (isActive ? ' is-active' : '') + (isToday ? ' is-today' : '');
+      return '<button type="button" class="' + cls + '" data-dow="' + day.dayOfWeek + '">' +
+        escapeHtml(Core.THAI_DAYS_SHORT[day.dayOfWeek]) + (isToday ? ' · วันนี้' : '') +
+        '</button>';
+    }).join('');
+
+    var selectedDay = days.find(function (d) { return d.dayOfWeek === ui.mobileDayOfWeek; }) || days[0];
+    var cardsHtml = '';
+
+    periods.forEach(function (p) {
+      var access = Core.getSlotAccessState(appState, selectedDay.date, p.number, today);
+      if (!access.hasCourse) return;
+      var course = access.course;
+      var colorCls = access.statusColor === 'red'
+        ? 'is-red'
+        : (access.statusColor === 'green' ? 'is-green' : 'is-future');
+      var clickCls = access.canClickOnTimetable ? 'is-clickable' : 'is-locked';
+
+      var statusText = access.statusLabel;
+      if (access.session) {
+        var roster = Core.getCourseStudents(appState, course.id);
+        var tally = Core.calculateSessionTally(access.session.records, roster, appState.settings);
+        var attended = tally.present + (appState.settings.countLateAsPresent ? tally.late : 0);
+        statusText = 'เช็คแล้ว ' + attended + '/' + tally.total + ' (' + tally.attendancePct.toFixed(0) + '%)';
+      }
+
+      cardsHtml += '<button type="button" class="mobile-tt-card ' + colorCls + ' ' + clickCls + '" ' +
+        'data-date="' + selectedDay.date + '" data-period="' + p.number + '" data-course-id="' + escapeHtml(course.id) + '" ' +
+        'data-clickable="' + (access.canClickOnTimetable ? '1' : '0') + '" ' +
+        'data-retro="' + (access.requiresRetroactive ? '1' : '0') + '" ' +
+        'data-future="' + (access.isFuture ? '1' : '0') + '">' +
+        '<div>' +
+          '<div class="tt-course-code">คาบ ' + p.number + ' (' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + ') · ' + escapeHtml(course.classroom) + '</div>' +
+          '<div class="tt-course-name">' + escapeHtml(course.code + ' ' + course.name) + '</div>' +
+          (course.room ? '<div class="tt-course-room">ห้อง ' + escapeHtml(course.room) + '</div>' : '') +
+        '</div>' +
+        '<div class="tt-slot-status">' + escapeHtml(statusText) + '</div>' +
+        '</button>';
+    });
+
+    if (!cardsHtml) {
+      cardsHtml = '<div class="empty-state">ไม่มีคาบสอนในวัน' + escapeHtml(selectedDay.dayName) + ' (' + escapeHtml(selectedDay.dateShort) + ')</div>';
+    }
+    listEl.innerHTML = cardsHtml;
   }
 
   /* ==================== ROLL CALL VIEW ==================== */
@@ -1356,9 +1421,122 @@
     $('modal-backdrop').addEventListener('click', function (e) {
       if (e.target === $('modal-backdrop')) closeModal();
     });
+
+    // Mobile timetable day switcher & full-grid toggle
+    $('mobile-day-pills').addEventListener('click', function (e) {
+      var btn = e.target.closest('.mobile-day-pill');
+      if (!btn) return;
+      ui.mobileDayOfWeek = Number(btn.dataset.dow) || 1;
+      renderTimetable();
+    });
+    $('btn-mobile-full-grid').addEventListener('click', function () {
+      ui.mobileShowFullGrid = !ui.mobileShowFullGrid;
+      renderTimetable();
+    });
+    $('mobile-tt-list').addEventListener('click', function (e) {
+      var card = e.target.closest('.mobile-tt-card');
+      if (!card) return;
+      if (card.dataset.clickable !== '1') {
+        if (card.dataset.retro === '1') {
+          showToast('เลยวันเรียนแล้ว กรุณาเช็คชื่อผ่านเมนู "เช็คชื่อย้อนหลัง"');
+        } else if (card.dataset.future === '1') {
+          showToast('ยังไม่ถึงวันเรียน ไม่สามารถเช็คชื่อล่วงหน้าได้');
+        }
+        return;
+      }
+      openRollCall(card.dataset.courseId, card.dataset.date, Number(card.dataset.period), 'today', 'timetable');
+    });
+
+    // PWA Install buttons
+    $('btn-install-login').addEventListener('click', handleInstallClick);
+    $('btn-install-topbar').addEventListener('click', handleInstallClick);
+  }
+
+  var deferredInstallPrompt = null;
+
+  function isRunningStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+  }
+
+  function updateInstallButtonsVisibility() {
+    var hide = isRunningStandalone();
+    document.querySelectorAll('.btn-install-app').forEach(function (btn) {
+      btn.classList.toggle('is-hidden', hide);
+    });
+  }
+
+  async function handleInstallClick() {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      var choice = await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      if (choice && choice.outcome === 'accepted') {
+        showToast('กำลังติดตั้งเว็บแอปลงเครื่อง...');
+      }
+      return;
+    }
+
+    var ua = navigator.userAgent || '';
+    var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var isAndroid = /Android/i.test(ua);
+    var stepsHtml = '';
+
+    if (isIOS) {
+      stepsHtml =
+        '<p class="section-desc">สำหรับ iPhone / iPad (Safari) สามารถเพิ่มเป็นแอปบนหน้าจอโฮมได้ดังนี้:</p>' +
+        '<ol class="install-guide-steps">' +
+          '<li>เปิดหน้าเว็บนี้ด้วยเบราว์เซอร์ <strong>Safari</strong></li>' +
+          '<li>แตะปุ่ม <strong>แชร์ (Share)</strong> ที่แถบเมนูด้านล่างหรือด้านบน</li>' +
+          '<li>เลื่อนลงแล้วเลือก <strong>เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong></li>' +
+          '<li>แตะ <strong>เพิ่ม (Add)</strong> เพื่อใช้งานแบบเต็มจอเหมือนแอป</li>' +
+        '</ol>';
+    } else if (isAndroid) {
+      stepsHtml =
+        '<p class="section-desc">สำหรับมือถือ Android (Chrome) สามารถติดตั้งเป็นแอปได้ดังนี้:</p>' +
+        '<ol class="install-guide-steps">' +
+          '<li>แตะเมนู <strong>จุดสามจุด (⋮)</strong> มุมขวาบนของ Chrome</li>' +
+          '<li>เลือก <strong>ติดตั้งแอป (Install app)</strong> หรือ <strong>เพิ่มลงในหน้าจอหลัก</strong></li>' +
+          '<li>กด <strong>ติดตั้ง</strong> เพื่อสร้างไอคอนแอปบนหน้าจอ</li>' +
+        '</ol>';
+    } else {
+      stepsHtml =
+        '<p class="section-desc">สำหรับคอมพิวเตอร์ Windows / macOS (Chrome หรือ Edge) สามารถติดตั้งเป็นโปรแกรมได้ดังนี้:</p>' +
+        '<ol class="install-guide-steps">' +
+          '<li>คลิกไอคอน <strong>ติดตั้ง (รูปหน้าจอมีลูกศรลง)</strong> ที่แถบที่อยู่ด้านขวาบนของเบราว์เซอร์</li>' +
+          '<li>หรือเปิดเมนู <strong>⋮ / …</strong> → <strong>บันทึกและแชร์ / แอป</strong> → <strong>ติดตั้งระบบเช็คชื่อนักเรียน</strong></li>' +
+          '<li>เปิดใช้งานได้ทันทีจาก Desktop หรือ Start Menu</li>' +
+        '</ol>';
+    }
+
+    openModal('ติดตั้งเว็บแอปลงเครื่อง', stepsHtml);
+  }
+
+  function setupPwa() {
+    updateInstallButtonsVisibility();
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      updateInstallButtonsVisibility();
+    });
+    window.addEventListener('appinstalled', function () {
+      deferredInstallPrompt = null;
+      updateInstallButtonsVisibility();
+      showToast('ติดตั้งเว็บแอปเรียบร้อยแล้ว');
+    });
+
+    if ('serviceWorker' in navigator &&
+      (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('./sw.js').catch(function (err) {
+          console.warn('Service worker registration skipped:', err);
+        });
+      });
+    }
   }
 
   async function init() {
+    setupPwa();
     bindEvents();
     var params = new URLSearchParams(window.location.search);
     var prefillEmail = params.get('email');
