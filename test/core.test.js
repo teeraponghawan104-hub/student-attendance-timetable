@@ -213,3 +213,12 @@ test('getMissingPastSlots lists unchecked past weekday slots strictly before tod
   assert.equal(state.sessions[0].isRetroactive, true);
   assert.equal(state.sessions[0].retroReason, 'ลืมเช็คชื่อ');
 });
+
+test('DEFAULT_PERIODS uses 08:40-12:00 morning and 13:00-15:30 afternoon with lunch after period 4', () => {
+  assert.equal(Core.DEFAULT_PERIODS.length, 7);
+  assert.deepEqual(Core.DEFAULT_PERIODS[0], { number: 1, start: '08:40', end: '09:30' });
+  assert.deepEqual(Core.DEFAULT_PERIODS[3], { number: 4, start: '11:10', end: '12:00' });
+  assert.deepEqual(Core.DEFAULT_PERIODS[4], { number: 5, start: '13:00', end: '13:50' });
+  assert.deepEqual(Core.DEFAULT_PERIODS[6], { number: 7, start: '14:40', end: '15:30' });
+  assert.equal(Core.DEFAULT_SETTINGS.lunchAfterPeriod, 4);
+});

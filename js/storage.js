@@ -80,13 +80,18 @@
   function createBlankStateKeepSchool(currentState) {
     var Core = root.AttendanceApp.Core;
     var currentSettings = currentState && currentState.settings ? currentState.settings : {};
+    var currentPeriods = currentState && Array.isArray(currentState.periods) && currentState.periods.length > 0
+      ? currentState.periods.map(function (p) { return { number: p.number, start: p.start, end: p.end }; })
+      : null;
     return Core.createEmptyState({
       settings: Object.assign({}, Core.DEFAULT_SETTINGS, {
         schoolName: currentSettings.schoolName || Core.DEFAULT_SETTINGS.schoolName,
         teacherName: currentSettings.teacherName || Core.DEFAULT_SETTINGS.teacherName,
         semester: currentSettings.semester || Core.DEFAULT_SETTINGS.semester,
-        academicYear: currentSettings.academicYear || Core.DEFAULT_SETTINGS.academicYear
-      })
+        academicYear: currentSettings.academicYear || Core.DEFAULT_SETTINGS.academicYear,
+        lunchAfterPeriod: currentSettings.lunchAfterPeriod != null ? currentSettings.lunchAfterPeriod : Core.DEFAULT_SETTINGS.lunchAfterPeriod
+      }),
+      periods: currentPeriods || undefined
     });
   }
 

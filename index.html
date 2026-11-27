@@ -373,8 +373,15 @@
 
           <div class="card card-padded">
             <div class="section-head">
-              <h2 class="section-title">เวลาเรียนแต่ละคาบ</h2>
-              <button type="button" id="btn-save-periods" class="btn btn-sm btn-primary">บันทึกเวลาเรียน</button>
+              <div>
+                <h2 class="section-title">เวลาเรียนแต่ละคาบ</h2>
+                <p class="section-desc" style="margin-bottom:0;">เช้า 08:40–12:00 (คาบ 1–4) · พักกลางวัน 12:00–13:00 · บ่าย 13:00–15:30 (คาบ 5–7)</p>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" id="btn-add-period" class="btn btn-sm btn-secondary">+ เพิ่มคาบ</button>
+                <button type="button" id="btn-remove-period" class="btn btn-sm btn-secondary">ลบคาบสุดท้าย</button>
+                <button type="button" id="btn-save-periods" class="btn btn-sm btn-primary">บันทึกเวลาเรียน</button>
+              </div>
             </div>
             <div class="table-scroll">
               <table class="data-table" id="periods-table"></table>

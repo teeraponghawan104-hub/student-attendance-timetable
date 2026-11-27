@@ -20,14 +20,13 @@
   ];
 
   var DEFAULT_PERIODS = [
-    { number: 1, start: '08:30', end: '09:20' },
-    { number: 2, start: '09:20', end: '10:10' },
+    { number: 1, start: '08:40', end: '09:30' },
+    { number: 2, start: '09:30', end: '10:20' },
     { number: 3, start: '10:20', end: '11:10' },
     { number: 4, start: '11:10', end: '12:00' },
-    { number: 5, start: '12:50', end: '13:40' },
-    { number: 6, start: '13:40', end: '14:30' },
-    { number: 7, start: '14:30', end: '15:20' },
-    { number: 8, start: '15:20', end: '16:10' }
+    { number: 5, start: '13:00', end: '13:50' },
+    { number: 6, start: '13:50', end: '14:40' },
+    { number: 7, start: '14:40', end: '15:30' }
   ];
 
   var DEFAULT_SETTINGS = {

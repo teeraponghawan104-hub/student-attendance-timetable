@@ -133,6 +133,39 @@
     }).join('');
   }
 
+  function getLunchTimeLabel(periods, lunchAfter) {
+    var list = periods || [];
+    var beforeLunch = list.find(function (p) { return Number(p.number) === lunchAfter; });
+    var afterLunch = list.find(function (p) { return Number(p.number) === lunchAfter + 1; });
+    var start = beforeLunch && beforeLunch.end ? beforeLunch.end : '12:00';
+    var end = afterLunch && afterLunch.start ? afterLunch.start : '13:00';
+    return start + '-' + end;
+  }
+
+  function addMinutesToTime(hhmm, minutesToAdd) {
+    var parts = String(hhmm || '08:40').split(':');
+    var h = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10);
+    if (isNaN(h) || isNaN(m)) return '08:40';
+    var total = (h * 60 + m + minutesToAdd) % (24 * 60);
+    if (total < 0) total += 24 * 60;
+    var nh = Math.floor(total / 60);
+    var nm = total % 60;
+    return (nh < 10 ? '0' + nh : String(nh)) + ':' + (nm < 10 ? '0' + nm : String(nm));
+  }
+
+  function syncPeriodInputsToState() {
+    var startInputs = document.querySelectorAll('.period-start-input');
+    var endInputs = document.querySelectorAll('.period-end-input');
+    if (!startInputs.length && !endInputs.length) return;
+    var starts = {}, ends = {};
+    startInputs.forEach(function (inp) { starts[Number(inp.dataset.period)] = inp.value.trim(); });
+    endInputs.forEach(function (inp) { ends[Number(inp.dataset.period)] = inp.value.trim(); });
+    appState.periods = (appState.periods || []).map(function (p) {
+      return { number: p.number, start: starts[p.number] || p.start, end: ends[p.number] || p.end };
+    });
+  }
+
   function switchTab(tabName) {
     ui.rcOpen = false;
     document.body.classList.remove('is-rollcall-open');
@@ -174,6 +207,7 @@
     var today = Core.getTodayISO();
     var periods = appState.periods || [];
     var lunchAfter = Number(appState.settings.lunchAfterPeriod) || 4;
+    var lunchRange = getLunchTimeLabel(periods, lunchAfter);
 
     $('timetable-week-date').value = ui.timetableMonday;
     $('week-range-label').textContent = days[0].dateShort + ' – ' + days[4].dateShort;
@@ -230,7 +264,7 @@
         }
 
         if (Number(p.number) === lunchAfter && day.dayOfWeek === 1) {
-          tbody += '<td class="tt-lunch-col" rowspan="5">พักกลางวัน</td>';
+          tbody += '<td class="tt-lunch-col" rowspan="5">พักกลางวัน ' + escapeHtml(lunchRange) + '</td>';
         }
       });
 
@@ -277,7 +311,10 @@
     }).join('');
 
     var selectedDay = days.find(function (d) { return d.dayOfWeek === ui.mobileDayOfWeek; }) || days[0];
-    var cardsHtml = '';
+    var lunchAfter = Number(appState.settings.lunchAfterPeriod) || 4;
+    var lunchRange = getLunchTimeLabel(periods, lunchAfter);
+    var morningCards = [];
+    var afternoonCards = [];
 
     periods.forEach(function (p) {
       var access = Core.getSlotAccessState(appState, selectedDay.date, p.number, today);
@@ -296,7 +333,7 @@
         statusText = 'เช็คแล้ว ' + attended + '/' + tally.total + ' (' + tally.attendancePct.toFixed(0) + '%)';
       }
 
-      cardsHtml += '<button type="button" class="mobile-tt-card ' + colorCls + ' ' + clickCls + '" ' +
+      var cardHtml = '<button type="button" class="mobile-tt-card ' + colorCls + ' ' + clickCls + '" ' +
         'data-date="' + selectedDay.date + '" data-period="' + p.number + '" data-course-id="' + escapeHtml(course.id) + '" ' +
         'data-clickable="' + (access.canClickOnTimetable ? '1' : '0') + '" ' +
         'data-retro="' + (access.requiresRetroactive ? '1' : '0') + '" ' +
@@ -308,7 +345,16 @@
         '</div>' +
         '<div class="tt-slot-status">' + escapeHtml(statusText) + '</div>' +
         '</button>';
+
+      if (Number(p.number) <= lunchAfter) morningCards.push(cardHtml);
+      else afternoonCards.push(cardHtml);
     });
+
+    var cardsHtml = morningCards.join('');
+    if (morningCards.length > 0 && afternoonCards.length > 0) {
+      cardsHtml += '<div class="mobile-lunch-divider">พักกลางวัน ' + escapeHtml(lunchRange) + '</div>';
+    }
+    cardsHtml += afternoonCards.join('');
 
     if (!cardsHtml) {
       cardsHtml = '<div class="empty-state">ไม่มีคาบสอนในวัน' + escapeHtml(selectedDay.dayName) + ' (' + escapeHtml(selectedDay.dateShort) + ')</div>';
@@ -757,16 +803,27 @@
       $('students-table').innerHTML = sHtml;
     } else if (ui.setupSubtab === 'timetable') {
       renderSetupTimetableEditor();
+      var periods = appState.periods || [];
+      var lunchAfter = Number(appState.settings.lunchAfterPeriod) || 4;
+      var lunchRange = getLunchTimeLabel(periods, lunchAfter);
+      var hasAfterLunch = periods.some(function (p) { return Number(p.number) > lunchAfter; });
       var pHtml = '<thead><tr><th class="tc">คาบที่</th><th>เวลาเริ่ม</th><th>เวลาสิ้นสุด</th></tr></thead><tbody>';
-      (appState.periods || []).forEach(function (p) {
+      periods.forEach(function (p) {
         pHtml += '<tr>' +
           '<td class="tc num">คาบ ' + p.number + '</td>' +
           '<td><input type="text" class="input input-sm period-start-input" data-period="' + p.number + '" value="' + escapeHtml(p.start) + '"></td>' +
           '<td><input type="text" class="input input-sm period-end-input" data-period="' + p.number + '" value="' + escapeHtml(p.end) + '"></td>' +
           '</tr>';
+        if (hasAfterLunch && Number(p.number) === lunchAfter) {
+          pHtml += '<tr class="period-lunch-row"><td colspan="3" class="tc">พักกลางวัน (' + escapeHtml(lunchRange) + ')</td></tr>';
+        }
       });
       pHtml += '</tbody>';
       $('periods-table').innerHTML = pHtml;
+      var addBtn = $('btn-add-period');
+      var remBtn = $('btn-remove-period');
+      if (addBtn) addBtn.disabled = periods.length >= 12;
+      if (remBtn) remBtn.disabled = periods.length <= 1;
     } else if (ui.setupSubtab === 'school') {
       var cfg = appState.settings;
       $('set-school').value = cfg.schoolName || '';
@@ -785,6 +842,7 @@
   function renderSetupTimetableEditor() {
     var periods = appState.periods || [];
     var lunchAfter = Number(appState.settings.lunchAfterPeriod) || 4;
+    var lunchRange = getLunchTimeLabel(periods, lunchAfter);
     var thead = '<thead><tr><th class="tt-day-col">วัน</th>';
     periods.forEach(function (p) {
       thead += '<th>คาบ ' + p.number + '<span class="tt-time">' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + '</span></th>';
@@ -810,7 +868,7 @@
           '</button></td>';
         }
         if (Number(p.number) === lunchAfter && dow === 1) {
-          tbody += '<td class="tt-lunch-col" rowspan="5">พักกลางวัน</td>';
+          tbody += '<td class="tt-lunch-col" rowspan="5">พักกลางวัน ' + escapeHtml(lunchRange) + '</td>';
         }
       });
       tbody += '</tr>';
@@ -834,6 +892,9 @@
     }
     pillsEl.innerHTML = pillsHtml;
 
+    var lunchAfter = Number(appState.settings.lunchAfterPeriod) || 4;
+    var lunchRange = getLunchTimeLabel(periods, lunchAfter);
+    var hasAfterLunch = periods.some(function (p) { return Number(p.number) > lunchAfter; });
     var listHtml = '';
     periods.forEach(function (p) {
       var slot = Core.getTimetableSlot(appState, ui.mobileSetupDay, p.number);
@@ -854,6 +915,9 @@
           '</div>' +
           '<div class="tt-slot-status" style="color:var(--accent);">+ กำหนด</div>' +
         '</button>';
+      }
+      if (hasAfterLunch && Number(p.number) === lunchAfter) {
+        listHtml += '<div class="mobile-lunch-divider">พักกลางวัน ' + escapeHtml(lunchRange) + '</div>';
       }
     });
     listEl.innerHTML = listHtml;
@@ -1414,14 +1478,44 @@
       }
     });
 
+    $('btn-add-period').addEventListener('click', function () {
+      syncPeriodInputsToState();
+      var list = appState.periods || [];
+      if (list.length >= 12) {
+        showToast('เพิ่มได้สูงสุด 12 คาบเรียนต่อวัน');
+        return;
+      }
+      var last = list[list.length - 1];
+      var nextNum = last ? Number(last.number) + 1 : 1;
+      var nextStart = last ? last.end : '08:40';
+      var nextEnd = addMinutesToTime(nextStart, 50);
+      list.push({ number: nextNum, start: nextStart, end: nextEnd });
+      appState.periods = list;
+      renderSetup();
+      showToast('เพิ่มคาบ ' + nextNum + ' แล้ว กด "บันทึกเวลาเรียน" เพื่อบันทึกลงฐานข้อมูล');
+    });
+
+    $('btn-remove-period').addEventListener('click', function () {
+      syncPeriodInputsToState();
+      var list = appState.periods || [];
+      if (list.length <= 1) {
+        showToast('ต้องมีอย่างน้อย 1 คาบเรียน');
+        return;
+      }
+      var lastPeriod = Number(list[list.length - 1].number);
+      var hasSlot = (appState.timetable || []).some(function (t) { return Number(t.periodNumber) === lastPeriod; });
+      if (hasSlot && !confirm('มีรายวิชาจัดอยู่ในคาบ ' + lastPeriod + ' ต้องการลบคาบสุดท้ายนี้หรือไม่?')) {
+        return;
+      }
+      appState.periods = list.slice(0, -1);
+      renderSetup();
+      showToast('นำคาบ ' + lastPeriod + ' ออกแล้ว กด "บันทึกเวลาเรียน" เพื่อบันทึกลงฐานข้อมูล');
+    });
+
     $('btn-save-periods').addEventListener('click', async function () {
-      var starts = {}, ends = {};
-      document.querySelectorAll('.period-start-input').forEach(function (inp) { starts[Number(inp.dataset.period)] = inp.value.trim(); });
-      document.querySelectorAll('.period-end-input').forEach(function (inp) { ends[Number(inp.dataset.period)] = inp.value.trim(); });
-      appState.periods = (appState.periods || []).map(function (p) {
-        return { number: p.number, start: starts[p.number] || p.start, end: ends[p.number] || p.end };
-      });
+      syncPeriodInputsToState();
       await runDbTask(function () { return DB.saveSettings(currentSession.userId, appState.settings, appState.periods); }, 'บันทึกเวลาเรียนแต่ละคาบลงฐานข้อมูลแล้ว');
+      renderSetup();
     });
 
     $('btn-backup-json').addEventListener('click', function () {
