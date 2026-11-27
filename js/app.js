@@ -40,6 +40,7 @@
 
     setupSubtab: 'courses',
     setupCourseId: '',
+    mobileSetupDay: 1,
     lastIssued: null,
     teacherList: []
   };
@@ -69,6 +70,10 @@
 
   function setSyncState(state, customLabel) {
     var el = $('db-sync-badge');
+    var mobileDot = $('mobile-sync-dot');
+    if (mobileDot) {
+      mobileDot.className = 'dot mobile-only-dot ' + (state === 'error' ? 'dot-red' : 'dot-green');
+    }
     if (!el) return;
     el.className = 'sync-badge' + (state === 'saving' ? ' is-saving' : (state === 'error' ? ' is-error' : ''));
     var dotClass = state === 'saving' ? 'dot' : (state === 'error' ? 'dot dot-red' : 'dot dot-green');
@@ -130,6 +135,7 @@
 
   function switchTab(tabName) {
     ui.rcOpen = false;
+    document.body.classList.remove('is-rollcall-open');
     ui.activeTab = tabName;
     document.querySelectorAll('.nav-pill').forEach(function (btn) {
       btn.classList.toggle('is-active', btn.dataset.tab === tabName);
@@ -249,10 +255,25 @@
     pillsEl.innerHTML = days.map(function (day) {
       var isActive = day.dayOfWeek === ui.mobileDayOfWeek;
       var isToday = day.date === today;
+      var dt = Core.parseDateLocal(day.date);
+      var dayNum = dt ? dt.getDate() : '';
+
+      var hasUnchecked = false;
+      var hasChecked = false;
+      periods.forEach(function (p) {
+        var acc = Core.getSlotAccessState(appState, day.date, p.number, today);
+        if (!acc.hasCourse) return;
+        if (acc.statusColor === 'red') hasUnchecked = true;
+        else if (acc.statusColor === 'green') hasChecked = true;
+      });
+      var dotCls = hasUnchecked ? 'dot dot-red' : (hasChecked ? 'dot dot-green' : 'dot dot-muted');
+
       var cls = 'mobile-day-pill' + (isActive ? ' is-active' : '') + (isToday ? ' is-today' : '');
       return '<button type="button" class="' + cls + '" data-dow="' + day.dayOfWeek + '">' +
-        escapeHtml(Core.THAI_DAYS_SHORT[day.dayOfWeek]) + (isToday ? ' · วันนี้' : '') +
-        '</button>';
+        '<span class="mdp-day">' + escapeHtml(Core.THAI_DAYS_SHORT[day.dayOfWeek]) + '</span>' +
+        '<span class="mdp-num">' + dayNum + '</span>' +
+        '<span class="' + dotCls + '"></span>' +
+      '</button>';
     }).join('');
 
     var selectedDay = days.find(function (d) { return d.dayOfWeek === ui.mobileDayOfWeek; }) || days[0];
@@ -336,6 +357,7 @@
     ui.rcMode = mode;
     ui.rcReturnTab = returnTab || 'timetable';
     ui.rcOpen = true;
+    document.body.classList.add('is-rollcall-open');
 
     loadRollCallDraftFromState();
 
@@ -355,12 +377,25 @@
       '<span>ลา <strong>' + tally.leave + '</strong></span>' +
       '<span>ขาด <strong>' + tally.absent + '</strong></span>' +
       '<span>(<strong>' + tally.attendancePct.toFixed(1) + '%</strong>)</span>';
+
+    var mobileTally = $('rc-mobile-tally');
+    if (mobileTally) {
+      mobileTally.innerHTML =
+        'มา <strong>' + tally.present + '</strong> · ' +
+        'สาย <strong>' + tally.late + '</strong> · ' +
+        'ลา <strong>' + tally.leave + '</strong> · ' +
+        'ขาด <strong>' + tally.absent + '</strong>';
+    }
   }
 
   function renderRollCall() {
     var course = Core.getCourseById(appState, ui.rcCourseId);
     var courseLabel = course ? (course.code + ' ' + course.name + ' (' + course.classroom + ')') : 'รายวิชา';
-    $('rc-heading').textContent = courseLabel + ' · ' + Core.formatThaiDateFull(ui.rcDate) + ' · คาบที่ ' + ui.rcPeriod;
+    $('rc-heading').textContent = courseLabel;
+    var subEl = $('rc-subheading');
+    if (subEl) {
+      subEl.textContent = Core.formatThaiDateFull(ui.rcDate) + ' · คาบที่ ' + ui.rcPeriod;
+    }
 
     var modeBadge = $('rc-mode-badge');
     if (ui.rcMode === 'retro') {
@@ -415,11 +450,15 @@
       var pctText = sRow && sRow.percentage !== null ? sRow.percentage.toFixed(1) + '%' : '-';
       var pctClass = sRow && sRow.percentage !== null && !sRow.passed ? 'pct-fail' : 'pct-pass';
 
-      html += '<tr data-student-id="' + escapeHtml(st.id) + '">' +
+      var hasNote = Boolean(rec.note && rec.note.trim());
+      html += '<tr class="' + (hasNote ? 'has-note-open' : '') + '" data-student-id="' + escapeHtml(st.id) + '">' +
         '<td class="tc num">' + st.no + '</td>' +
         '<td class="tc num">' + escapeHtml(st.studentCode || '-') + '</td>' +
-        '<td>' + escapeHtml(st.fullName) + '</td>' +
-        '<td class="tr num ' + pctClass + '">' + pctText + '</td>' +
+        '<td data-no="' + st.no + '">' + escapeHtml(st.fullName) + '</td>' +
+        '<td class="tr num ' + pctClass + '">' +
+          '<span>' + pctText + '</span>' +
+          '<button type="button" class="btn-toggle-rc-note" title="เพิ่มหมายเหตุ">' + (hasNote ? 'โน้ต' : '+ โน้ต') + '</button>' +
+        '</td>' +
         '<td class="tc">' +
           '<div class="status-seg">' +
             ['present', 'late', 'leave', 'absent'].map(function (key) {
@@ -428,7 +467,7 @@
             }).join('') +
           '</div>' +
         '</td>' +
-        '<td><input type="text" class="input input-sm rc-note-input" data-student-id="' + escapeHtml(st.id) + '" value="' + escapeHtml(rec.note || '') + '" placeholder="หมายเหตุ"></td>' +
+        '<td class="rc-note-cell"><input type="text" class="input input-sm rc-note-input" data-student-id="' + escapeHtml(st.id) + '" value="' + escapeHtml(rec.note || '') + '" placeholder="หมายเหตุ"></td>' +
         '</tr>';
     });
 
@@ -601,7 +640,9 @@
       });
     }
     tbody += '</tbody>';
-    $('summary-table').innerHTML = thead + tbody;
+    var sumTable = $('summary-table');
+    sumTable.className = 'data-table ' + (includeMatrix ? 'is-matrix-view' : 'is-compact-view');
+    sumTable.innerHTML = thead + tbody;
   }
 
   function renderSummaryLogTable(summary) {
@@ -638,7 +679,9 @@
       });
     }
     tbody += '</tbody>';
-    $('summary-table').innerHTML = thead + tbody;
+    var sumTable = $('summary-table');
+    sumTable.className = 'data-table is-log-view';
+    sumTable.innerHTML = thead + tbody;
   }
 
   /* ==================== TAB 4: SETUP ==================== */
@@ -774,6 +817,46 @@
     }
     tbody += '</tbody>';
     $('setup-timetable-table').innerHTML = thead + tbody;
+    renderMobileSetupTimetable(periods);
+  }
+
+  function renderMobileSetupTimetable(periods) {
+    var pillsEl = $('mobile-setup-day-pills');
+    var listEl = $('mobile-setup-tt-list');
+    if (!pillsEl || !listEl) return;
+
+    var pillsHtml = '';
+    for (var d = 1; d <= 5; d++) {
+      var active = d === ui.mobileSetupDay ? ' is-active' : '';
+      pillsHtml += '<button type="button" class="mobile-day-pill' + active + '" data-dow="' + d + '">' +
+        escapeHtml(Core.THAI_DAYS_SHORT[d]) +
+      '</button>';
+    }
+    pillsEl.innerHTML = pillsHtml;
+
+    var listHtml = '';
+    periods.forEach(function (p) {
+      var slot = Core.getTimetableSlot(appState, ui.mobileSetupDay, p.number);
+      var course = slot ? Core.getCourseById(appState, slot.courseId) : null;
+      if (course) {
+        listHtml += '<button type="button" class="mobile-tt-card is-clickable" data-dow="' + ui.mobileSetupDay + '" data-period="' + p.number + '">' +
+          '<div>' +
+            '<div class="tt-course-code">คาบ ' + p.number + ' (' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + ')</div>' +
+            '<div class="tt-course-name">' + escapeHtml(course.code + ' ' + course.name + ' (' + course.classroom + ')') + '</div>' +
+          '</div>' +
+          '<div class="tt-slot-status" style="color:var(--text-muted);">แก้ไข</div>' +
+        '</button>';
+      } else {
+        listHtml += '<button type="button" class="mobile-tt-card is-future is-clickable" data-dow="' + ui.mobileSetupDay + '" data-period="' + p.number + '">' +
+          '<div>' +
+            '<div class="tt-course-code">คาบ ' + p.number + ' (' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + ')</div>' +
+            '<div class="tt-course-room">ว่าง</div>' +
+          '</div>' +
+          '<div class="tt-slot-status" style="color:var(--accent);">+ กำหนด</div>' +
+        '</button>';
+      }
+    });
+    listEl.innerHTML = listHtml;
   }
 
   function renderIssuedCodesTable() {
@@ -1095,7 +1178,10 @@
       loadRollCallDraftFromState();
       renderRollCall();
     });
-    $('btn-save-rollcall').addEventListener('click', async function () {
+    $('btn-save-rollcall').addEventListener('click', saveRollCallSession);
+    $('btn-save-rollcall-mobile').addEventListener('click', saveRollCallSession);
+
+    async function saveRollCallSession() {
       var ses = Core.upsertSession(appState, {
         courseId: ui.rcCourseId,
         date: ui.rcDate,
@@ -1108,7 +1194,7 @@
       await runDbTask(function () { return DB.upsertSessionWithRecords(currentSession.userId, ses); }, 'บันทึกการเช็คชื่อลงฐานข้อมูลแล้ว');
       renderHeader();
       renderRollCall();
-    });
+    }
     $('btn-delete-session').addEventListener('click', async function () {
       if (!confirm('ต้องการลบข้อมูลการเช็คชื่อของคาบนี้ใช่หรือไม่?')) return;
       await runDbTask(function () { return DB.deleteSession(currentSession.userId, ui.rcCourseId, ui.rcDate, ui.rcPeriod); }, 'ลบข้อมูลคาบนี้แล้ว');
@@ -1119,6 +1205,14 @@
     });
 
     $('rollcall-table').addEventListener('click', function (e) {
+      var noteToggle = e.target.closest('.btn-toggle-rc-note');
+      if (noteToggle) {
+        var tr = noteToggle.closest('tr');
+        tr.classList.toggle('has-note-open');
+        var inp = tr.querySelector('.rc-note-input');
+        if (tr.classList.contains('has-note-open') && inp) inp.focus();
+        return;
+      }
       var btn = e.target.closest('.status-btn');
       if (!btn) return;
       var stId = btn.dataset.studentId;
@@ -1235,6 +1329,17 @@
 
     $('setup-timetable-table').addEventListener('click', function (e) {
       var btn = e.target.closest('.tt-slot-card');
+      if (!btn) return;
+      openTimetableSlotModal(Number(btn.dataset.dow), Number(btn.dataset.period));
+    });
+    $('mobile-setup-day-pills').addEventListener('click', function (e) {
+      var btn = e.target.closest('.mobile-day-pill');
+      if (!btn) return;
+      ui.mobileSetupDay = Number(btn.dataset.dow) || 1;
+      renderSetup();
+    });
+    $('mobile-setup-tt-list').addEventListener('click', function (e) {
+      var btn = e.target.closest('.mobile-tt-card');
       if (!btn) return;
       openTimetableSlotModal(Number(btn.dataset.dow), Number(btn.dataset.period));
     });

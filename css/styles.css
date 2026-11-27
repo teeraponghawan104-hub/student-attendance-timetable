@@ -740,6 +740,8 @@ textarea.input {
   font-weight: 700;
   padding: 3px 10px;
   border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .mode-badge.is-today {
@@ -761,6 +763,8 @@ textarea.input {
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .status-tag.is-saved {
@@ -1414,50 +1418,94 @@ thead .sticky-col-3 {
   .sticky-col-1, .sticky-col-2, .sticky-col-3 { position: static; box-shadow: none; }
 }
 
-/* Mobile Timetable Day View (hidden on desktop) */
-.mobile-tt-wrap {
+/* Desktop defaults for mobile-enhanced helpers */
+.nav-label-mobile,
+.mobile-only-dot,
+.logout-icon,
+.rc-mobile-save-bar,
+.btn-toggle-rc-note,
+.mobile-tt-wrap,
+.mobile-setup-tt-wrap {
   display: none;
-  margin-bottom: 14px;
 }
 
-.mobile-tt-header {
+.nav-icon-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brand-meta-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 5px;
 }
 
-.mobile-day-pills {
+.rc-title-stack {
   display: flex;
+  flex-direction: column;
+}
+
+.rc-subheading {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.dot-muted {
+  background: #cbd5e1;
+}
+
+.mobile-day-pills,
+.mobile-setup-day-pills {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
   gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
 }
 
 .mobile-day-pill {
   appearance: none;
-  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text-muted);
   font-family: var(--font);
-  font-size: 13.5px;
-  font-weight: 700;
-  padding: 6px 12px;
-  border-radius: 999px;
+  padding: 7px 4px;
+  border-radius: 10px;
   cursor: pointer;
-  white-space: nowrap;
+}
+
+.mdp-day {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.mdp-num {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .mobile-day-pill.is-active {
   background: var(--accent);
   border-color: var(--accent);
+  color: #e2e8f0;
+}
+
+.mobile-day-pill.is-active .mdp-num {
   color: #ffffff;
 }
 
 .mobile-day-pill.is-today:not(.is-active) {
   border-color: #3b82f6;
-  color: #1d4ed8;
+  background: #eff6ff;
 }
 
 .mobile-tt-list {
@@ -1472,13 +1520,14 @@ thead .sticky-col-3 {
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  padding: 12px 14px;
+  padding: 13px 14px;
   text-align: left;
   font-family: var(--font);
   background: var(--surface);
   border: 1px solid var(--border);
   border-left-width: 4px;
-  border-radius: var(--radius);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
 }
 
 .mobile-tt-card.is-red {
@@ -1545,57 +1594,132 @@ thead .sticky-col-3 {
   }
 }
 
+/* ==================== MOBILE <= 767px (OPTIMIZED FOR 5.8" 360px-375px PHONES) ==================== */
 @media (max-width: 767px) {
   .container {
     padding: 0 12px;
   }
 
+  /* Login screen centered & clean on 5.8" */
+  .login-screen {
+    min-height: 100dvh;
+    padding: 16px;
+  }
+
+  .login-card {
+    padding: 22px 18px;
+  }
+
+  .login-logo-wrap {
+    flex-direction: column;
+    text-align: center;
+    gap: 10px;
+  }
+
+  .login-brand {
+    font-size: 18px;
+  }
+
+  .login-req-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  /* Compact Mobile Topbar (no backdrop-filter so fixed .main-nav stays anchored to viewport bottom) */
+  .topbar {
+    background: var(--surface);
+  }
+
   .topbar-inner {
-    min-height: 52px;
-    padding-top: calc(8px + env(safe-area-inset-top));
-    padding-bottom: 8px;
+    min-height: 54px;
+    padding-top: calc(6px + env(safe-area-inset-top));
+    padding-bottom: 6px;
     gap: 8px;
     flex-wrap: nowrap;
   }
 
+  .brand-logo {
+    width: 32px;
+    height: 32px;
+  }
+
   .brand-title {
     font-size: 15px;
-  }
-
-  .brand-meta,
-  .sync-badge .sync-text,
-  .user-chip {
-    display: none;
-  }
-
-  .sync-badge {
-    padding: 5px 8px;
     white-space: nowrap;
   }
 
-  .btn-install-app .install-label {
+  .mobile-only-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
+  }
+
+  .brand-meta {
+    display: block;
+    font-size: 11px;
+    max-width: 175px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sync-badge,
+  .user-chip,
+  .btn-install-app .install-label,
+  .logout-label {
     display: none;
   }
 
-  .main-content {
-    padding-top: 14px;
-    padding-bottom: calc(86px + env(safe-area-inset-bottom));
+  .logout-icon {
+    display: block;
   }
 
-  /* Fixed Mobile Bottom Tab Bar */
+  .user-wrap {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  #btn-install-topbar,
+  #btn-logout {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 9px;
+    background: #f1f5f9;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+
+  .main-content {
+    padding-top: 12px;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  /* Native-Style Bottom Tab Bar */
+  .nav-label-desktop {
+    display: none;
+  }
+
+  .nav-label-mobile {
+    display: inline;
+  }
+
   .main-nav {
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 50;
-    background: var(--surface);
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(14px);
     border-top: 1px solid var(--border);
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
-    box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06);
+    gap: 2px;
+    box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.06);
   }
 
   .nav-pill {
@@ -1603,50 +1727,174 @@ thead .sticky-col-3 {
     flex-direction: column;
     justify-content: center;
     gap: 2px;
-    padding: 6px 4px;
-    font-size: 11.5px;
-    line-height: 1.2;
-    border-radius: var(--radius-sm);
+    padding: 4px 2px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    background: transparent !important;
+    border-radius: 8px;
+  }
+
+  .nav-icon-pill {
+    padding: 3px 14px;
+    border-radius: 999px;
+    transition: background-color 0.15s ease;
+  }
+
+  .nav-pill.is-active {
+    color: var(--text);
+    font-weight: 700;
+  }
+
+  .nav-pill.is-active .nav-icon-pill {
+    background: #e2e8f0;
+    color: var(--text);
   }
 
   .nav-pill .badge-count {
     position: absolute;
-    top: 2px;
-    right: 14%;
-    min-width: 17px;
-    height: 17px;
-    font-size: 10.5px;
+    top: 1px;
+    right: 18%;
+    min-width: 16px;
+    height: 16px;
+    font-size: 10px;
     padding: 0 4px;
   }
 
-  /* Mobile Timetable Day View */
+  /* Hide bottom nav when Roll Call focused mode is open */
+  body.is-rollcall-open .main-nav {
+    display: none;
+  }
+
+  body.is-rollcall-open .main-content {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  /* Mobile Timetable Bar & 5-Day Strip */
+  .bar-row {
+    margin-bottom: 10px;
+    gap: 8px;
+  }
+
+  #timetable-week-date,
+  .legend-row {
+    display: none;
+  }
+
+  .week-label {
+    font-size: 13px;
+  }
+
   .mobile-tt-wrap {
     display: block;
+  }
+
+  .mobile-tt-header {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  #btn-mobile-full-grid {
+    align-self: flex-end;
+    font-size: 12.5px;
+    padding: 3px 8px;
   }
 
   #timetable-grid-card:not(.show-full-grid) {
     display: none;
   }
 
-  .legend-note {
-    display: none;
-  }
-
-  /* Prevent iOS Safari zoom on input focus */
+  /* Prevent iOS Safari zoom on focus */
   .input,
   select.input,
   textarea.input {
     font-size: 16px;
   }
 
-  .form-row-2,
+  /* Roll Call Sticky Save Bar on Mobile */
+  .rc-top-bar {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .rc-heading {
+    font-size: 15.5px;
+    line-height: 1.25;
+  }
+
+  .rc-action-row {
+    gap: 8px;
+  }
+
+  #btn-save-rollcall {
+    display: none;
+  }
+
+  .rc-mobile-save-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 55;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -2px 12px rgba(15, 23, 42, 0.08);
+  }
+
+  .rc-mobile-tally {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rc-mobile-tally strong {
+    color: var(--text);
+  }
+
+  /* Summary 2x2 KPIs & Compact Toolbar */
   .kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .kpi-card {
+    padding: 11px 13px;
+  }
+
+  .kpi-label {
+    font-size: 12px;
+  }
+
+  .kpi-value {
+    font-size: 20px;
+  }
+
+  .form-row-2 {
     grid-template-columns: 1fr;
   }
 
-  .sum-course-select,
-  .sum-search-input {
+  .sum-course-select {
     width: 100%;
+    min-width: 0;
+  }
+
+  .summary-toolbar .toolbar-group {
+    width: 100%;
+  }
+
+  .sum-search-input {
+    flex: 1 1 120px;
+    width: auto;
     min-width: 0;
   }
 
@@ -1660,6 +1908,49 @@ thead .sticky-col-3 {
     padding: 7px 4px;
     font-size: 12px;
     text-align: center;
+  }
+
+  /* Setup Horizontal Swipe Subnav */
+  .setup-subnav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -12px 12px;
+    padding: 0 12px 2px;
+    gap: 6px;
+  }
+
+  .setup-subnav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .subnav-btn {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    font-size: 13px;
+    border-radius: 999px;
+  }
+
+  .setup-tt-desktop-wrap {
+    display: none;
+  }
+
+  .mobile-setup-tt-wrap {
+    display: block;
+  }
+
+  .mobile-setup-day-pills {
+    margin-bottom: 10px;
+  }
+
+  .mobile-setup-day-pills .mobile-day-pill {
+    padding: 7px 4px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .card-padded {
+    padding: 14px;
   }
 
   .popover-menu,
@@ -1681,8 +1972,9 @@ thead .sticky-col-3 {
   }
 }
 
+/* ==================== MOBILE CARD LISTS <= 680px ==================== */
 @media (max-width: 680px) {
-  /* Transform Roll-Call Table into Mobile Student Cards */
+  /* Roll Call Student Cards */
   #rollcall-table,
   #rollcall-table tbody {
     display: block;
@@ -1723,14 +2015,42 @@ thead .sticky-col-3 {
     grid-area: name;
     min-width: 0;
     font-weight: 700;
-    font-size: 15px;
+    font-size: 14.5px;
     text-align: left;
+  }
+
+  #rollcall-table td:nth-child(3)::before {
+    content: attr(data-no) ". ";
+    color: var(--text-muted);
+    font-weight: 600;
   }
 
   #rollcall-table td:nth-child(4) {
     grid-area: pct;
-    align-self: center;
-    font-size: 13.5px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .btn-toggle-rc-note {
+    display: inline-flex;
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--text-muted);
+    font-family: var(--font);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  #rollcall-table tbody tr.has-note-open .btn-toggle-rc-note {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
   }
 
   #rollcall-table td:nth-child(5) {
@@ -1739,6 +2059,11 @@ thead .sticky-col-3 {
 
   #rollcall-table td:nth-child(6) {
     grid-area: note;
+    display: none;
+  }
+
+  #rollcall-table tbody tr.has-note-open td:nth-child(6) {
+    display: block;
   }
 
   #rollcall-table .status-seg {
@@ -1748,11 +2073,212 @@ thead .sticky-col-3 {
   }
 
   #rollcall-table .status-btn {
-    min-height: 40px;
-    padding: 6px 4px;
+    min-height: 38px;
+    padding: 5px 4px;
+    font-size: 13.5px;
   }
 
   #rollcall-table .rc-note-input {
+    width: 100%;
+  }
+
+  /* Summary Matrix Mode: Compact Sticky Name Column */
+  #summary-table.is-matrix-view .sticky-col-1,
+  #summary-table.is-matrix-view .sticky-col-2 {
+    display: none;
+  }
+
+  #summary-table.is-matrix-view .sticky-col-3 {
+    position: sticky;
+    left: 0;
+    min-width: 135px;
+    max-width: 135px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    z-index: 2;
+    box-shadow: 2px 0 0 var(--border);
+  }
+
+  /* Summary Compact Mode ("สรุปร้อยละ") as Clean Mobile Cards */
+  #summary-table.is-compact-view,
+  #summary-table.is-compact-view tbody {
+    display: block;
+    width: 100%;
+  }
+
+  #summary-table.is-compact-view thead {
+    display: none;
+  }
+
+  #summary-table.is-compact-view tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "name status"
+      "counts pct";
+    gap: 4px 10px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  #summary-table.is-compact-view td {
+    border: 0;
+    padding: 0;
+  }
+
+  #summary-table.is-compact-view td:nth-child(1),
+  #summary-table.is-compact-view td:nth-child(2),
+  #summary-table.is-compact-view td:nth-child(5),
+  #summary-table.is-compact-view td:nth-child(6),
+  #summary-table.is-compact-view td:nth-child(7),
+  #summary-table.is-compact-view td:nth-child(8) {
+    display: none;
+  }
+
+  #summary-table.is-compact-view td:nth-child(3) {
+    grid-area: name;
+    font-weight: 700;
+    font-size: 14.5px;
+    text-align: left;
+  }
+
+  #summary-table.is-compact-view td:nth-child(4) {
+    grid-area: counts;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    text-align: left;
+  }
+
+  #summary-table.is-compact-view td:nth-child(4)::before {
+    content: "เรียนรวม ";
+  }
+
+  #summary-table.is-compact-view td:nth-child(4)::after {
+    content: " คาบ";
+  }
+
+  #summary-table.is-compact-view td:nth-child(9) {
+    grid-area: pct;
+    font-size: 15px;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  #summary-table.is-compact-view td:nth-child(10) {
+    grid-area: status;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  /* Setup Courses & Students as Clean Mobile Cards (Zero Horizontal Scrollbar) */
+  #courses-table,
+  #courses-table tbody,
+  #students-table,
+  #students-table tbody,
+  #issued-codes-table,
+  #issued-codes-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  #courses-table thead,
+  #students-table thead,
+  #issued-codes-table thead {
+    display: none;
+  }
+
+  #courses-table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "name actions"
+      "meta actions";
+    gap: 2px 10px;
+    padding: 11px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  #courses-table td {
+    border: 0;
+    padding: 0;
+    text-align: left;
+  }
+
+  #courses-table td:nth-child(1) {
+    display: none;
+  }
+
+  #courses-table td:nth-child(2) {
+    grid-area: name;
+    font-weight: 700;
+    font-size: 14.5px;
+  }
+
+  #courses-table td:nth-child(3) {
+    grid-area: meta;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+
+  #courses-table td:nth-child(4),
+  #courses-table td:nth-child(5) {
+    display: none;
+  }
+
+  #courses-table td:nth-child(6) {
+    grid-area: actions;
+    align-self: center;
+    display: flex;
+    gap: 6px;
+  }
+
+  #students-table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "name actions"
+      "code actions";
+    gap: 2px 10px;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  #students-table td {
+    border: 0;
+    padding: 0;
+    text-align: left;
+  }
+
+  #students-table td:nth-child(1) {
+    display: none;
+  }
+
+  #students-table td:nth-child(2) {
+    grid-area: code;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  #students-table td:nth-child(2)::before {
+    content: "รหัส ";
+  }
+
+  #students-table td:nth-child(3) {
+    grid-area: name;
+    font-weight: 600;
+    font-size: 14.5px;
+  }
+
+  #students-table td:nth-child(4) {
+    grid-area: actions;
+    align-self: center;
+    display: flex;
+    gap: 6px;
+  }
+
+  #setup-student-course {
     width: 100%;
   }
 }
