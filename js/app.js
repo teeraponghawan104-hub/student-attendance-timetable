@@ -792,10 +792,11 @@
           '</td>' +
           '<td class="tc ' + statusCls + '">' + statusTxt + '</td>' +
           '<td class="tc">' +
-            '<button type="button" class="btn btn-sm btn-secondary btn-reissue-teacher" data-email="' + escapeHtml(item.email) + '" data-name="' + escapeHtml(item.display_name || '') + '">ออกรหัสใหม่</button> ' +
-            (!isSelf
-              ? '<button type="button" class="btn btn-sm ' + (item.is_active ? 'btn-danger-outline' : 'btn-secondary') + ' btn-toggle-teacher" data-id="' + escapeHtml(item.id) + '" data-next="' + (item.is_active ? '0' : '1') + '">' + (item.is_active ? 'ระงับ' : 'เปิดใช้') + '</button>'
-              : '') +
+            (isSelf
+              ? '<span class="retro-item-sub">ผู้ดูแลระบบ (บัญชีของคุณ)</span>'
+              : '<button type="button" class="btn btn-sm btn-secondary btn-reissue-teacher" data-email="' + escapeHtml(item.email) + '" data-name="' + escapeHtml(item.display_name || '') + '">ออกรหัสใหม่</button> ' +
+                '<button type="button" class="btn btn-sm ' + (item.is_active ? 'btn-danger-outline' : 'btn-secondary') + ' btn-toggle-teacher" data-id="' + escapeHtml(item.id) + '" data-next="' + (item.is_active ? '0' : '1') + '">' + (item.is_active ? 'ระงับ' : 'เปิดใช้') + '</button>'
+            ) +
           '</td>' +
           '</tr>';
       });
@@ -1363,6 +1364,11 @@
       try {
         var teacherEmail = $('issue-teacher-email').value.trim();
         var teacherName = $('issue-teacher-name').value.trim();
+        if (currentSession && teacherEmail.toLowerCase() === currentSession.email.toLowerCase()) {
+          if (!confirm('อีเมลนี้คือบัญชีผู้ดูแลระบบของคุณเอง การออกรหัสใหม่จะเปลี่ยนรหัสผ่านของคุณ ต้องการดำเนินการต่อหรือไม่?')) {
+            return;
+          }
+        }
         var res = await DB.issueTeacherAccessCode(teacherEmail, teacherName);
         ui.lastIssued = res;
         $('issued-email-text').textContent = res.email;
