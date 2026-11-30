@@ -1,12 +1,21 @@
 (function (root) {
   'use strict';
 
+  var STATUS_ORDER = ['present', 'activity', 'leave', 'absent', 'truant'];
+
   var STATUS_META = {
     present: { key: 'present', label: 'มา', short: 'ม' },
-    late: { key: 'late', label: 'สาย', short: 'ส' },
+    activity: { key: 'activity', label: 'กิจกรรม', short: 'ก' },
     leave: { key: 'leave', label: 'ลา', short: 'ล' },
-    absent: { key: 'absent', label: 'ขาด', short: 'ข' }
+    absent: { key: 'absent', label: 'ขาด', short: 'ข' },
+    truant: { key: 'truant', label: 'โดดเรียน', short: 'ด' }
   };
+
+  function normalizeStatus(rawStatus) {
+    if (STATUS_META[rawStatus]) return rawStatus;
+    if (rawStatus === 'late') return 'present';
+    return null;
+  }
 
   var THAI_DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
   var THAI_DAYS_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
@@ -35,8 +44,7 @@
     semester: '2',
     academicYear: '2569',
     minAttendancePct: 80,
-    countLateAsPresent: true,
-    latePenaltyEvery: 0,
+    countActivityAsPresent: true,
     countLeaveAsPresent: false,
     lunchAfterPeriod: 4,
     attendanceStartDate: ''
@@ -249,7 +257,7 @@
     Object.keys(rawRecords).forEach(function (studentId) {
       var rec = rawRecords[studentId];
       if (!rec) return;
-      var status = STATUS_META[rec.status] ? rec.status : 'present';
+      var status = normalizeStatus(rec.status) || 'present';
       cleanRecords[studentId] = {
         status: status,
         note: String(rec.note || '').trim()
@@ -456,14 +464,18 @@
 
   function calculateSessionTally(records, studentList, settings) {
     var cfg = Object.assign({}, DEFAULT_SETTINGS, settings || {});
-    var counts = { present: 0, late: 0, leave: 0, absent: 0, total: 0 };
+    var counts = { present: 0, activity: 0, leave: 0, absent: 0, truant: 0, total: 0, attended: 0 };
     (studentList || []).forEach(function (st) {
       var rec = records && records[st.id];
-      var status = rec && STATUS_META[rec.status] ? rec.status : 'present';
+      var status = (rec && normalizeStatus(rec.status)) || 'present';
       counts[status] += 1;
       counts.total += 1;
     });
-    var attended = counts.present + (cfg.countLateAsPresent ? counts.late : 0) + (cfg.countLeaveAsPresent ? counts.leave : 0);
+    var attended =
+      counts.present +
+      (cfg.countActivityAsPresent ? counts.activity : 0) +
+      (cfg.countLeaveAsPresent ? counts.leave : 0);
+    counts.attended = attended;
     counts.attendancePct = counts.total > 0 ? Number(((attended / counts.total) * 100).toFixed(2)) : 0;
     return counts;
   }
@@ -487,14 +499,18 @@
       });
 
     var sessionSummaries = sessions.map(function (ses) {
-      var counts = { present: 0, late: 0, leave: 0, absent: 0, recorded: 0 };
+      var counts = { present: 0, activity: 0, leave: 0, absent: 0, truant: 0, recorded: 0 };
       students.forEach(function (st) {
         var rec = ses.records && ses.records[st.id];
-        if (!rec || !STATUS_META[rec.status]) return;
-        counts[rec.status] += 1;
+        var stKey = rec ? normalizeStatus(rec.status) : null;
+        if (!stKey) return;
+        counts[stKey] += 1;
         counts.recorded += 1;
       });
-      var attended = counts.present + (settings.countLateAsPresent ? counts.late : 0) + (settings.countLeaveAsPresent ? counts.leave : 0);
+      var attended =
+        counts.present +
+        (settings.countActivityAsPresent ? counts.activity : 0) +
+        (settings.countLeaveAsPresent ? counts.leave : 0);
       var pct = counts.recorded > 0 ? Number(((attended / counts.recorded) * 100).toFixed(2)) : 0;
       return {
         id: ses.id,
@@ -505,9 +521,10 @@
         periodNumber: Number(ses.periodNumber),
         topic: ses.topic || '',
         present: counts.present,
-        late: counts.late,
+        activity: counts.activity,
         leave: counts.leave,
         absent: counts.absent,
+        truant: counts.truant,
         recorded: counts.recorded,
         attendancePct: pct
       };
@@ -515,14 +532,16 @@
 
     var rows = students.map(function (student) {
       var present = 0;
-      var late = 0;
+      var activity = 0;
       var leave = 0;
       var absent = 0;
+      var truant = 0;
       var recordedSessions = 0;
 
       var cells = sessions.map(function (ses) {
         var rec = ses.records && ses.records[student.id];
-        if (!rec || !STATUS_META[rec.status]) {
+        var stKey = rec ? normalizeStatus(rec.status) : null;
+        if (!stKey) {
           return {
             sessionId: ses.id,
             date: ses.date,
@@ -533,28 +552,27 @@
           };
         }
         recordedSessions += 1;
-        if (rec.status === 'present') present += 1;
-        else if (rec.status === 'late') late += 1;
-        else if (rec.status === 'leave') leave += 1;
-        else if (rec.status === 'absent') absent += 1;
+        if (stKey === 'present') present += 1;
+        else if (stKey === 'activity') activity += 1;
+        else if (stKey === 'leave') leave += 1;
+        else if (stKey === 'absent') absent += 1;
+        else if (stKey === 'truant') truant += 1;
 
         return {
           sessionId: ses.id,
           date: ses.date,
           periodNumber: Number(ses.periodNumber),
-          status: rec.status,
-          symbol: STATUS_META[rec.status].short,
+          status: stKey,
+          symbol: STATUS_META[stKey].short,
           note: rec.note || ''
         };
       });
 
       var baseAttended =
         present +
-        (settings.countLateAsPresent ? late : 0) +
+        (settings.countActivityAsPresent ? activity : 0) +
         (settings.countLeaveAsPresent ? leave : 0);
-      var penaltyEvery = Number(settings.latePenaltyEvery) || 0;
-      var penalty = penaltyEvery > 0 ? Math.floor(late / penaltyEvery) : 0;
-      var attendedUnits = Math.max(0, Math.min(recordedSessions, baseAttended - penalty));
+      var attendedUnits = Math.max(0, Math.min(recordedSessions, baseAttended));
 
       var percentage = recordedSessions > 0
         ? Number(((attendedUnits / recordedSessions) * 100).toFixed(2))
@@ -567,11 +585,11 @@
         cells: cells,
         recordedSessions: recordedSessions,
         present: present,
-        late: late,
+        activity: activity,
         leave: leave,
         absent: absent,
+        truant: truant,
         attendedUnits: attendedUnits,
-        penalty: penalty,
         percentage: percentage,
         passed: passed
       };
@@ -754,7 +772,9 @@
   }
 
   var api = {
+    STATUS_ORDER: STATUS_ORDER,
     STATUS_META: STATUS_META,
+    normalizeStatus: normalizeStatus,
     THAI_DAYS: THAI_DAYS,
     THAI_DAYS_SHORT: THAI_DAYS_SHORT,
     THAI_MONTHS_SHORT: THAI_MONTHS_SHORT,

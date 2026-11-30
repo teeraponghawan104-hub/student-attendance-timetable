@@ -20,11 +20,14 @@
   --green-bg: #f0fdf4;
   --green-border: #86efac;
 
-  --late-fg: #b45309;
-  --late-bg: #fffbeb;
+  --activity-fg: #0f766e;
+  --activity-bg: #f0fdfa;
 
   --leave-fg: #1d4ed8;
   --leave-bg: #eff6ff;
+
+  --truant-fg: #c2410c;
+  --truant-bg: #ffedd5;
 
   --radius: 8px;
   --radius-sm: 6px;
@@ -859,10 +862,11 @@ textarea.input {
   background: var(--surface);
   color: var(--text-muted);
   font-family: var(--font);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  padding: 5px 12px;
+  padding: 5px 9px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .status-btn:last-child {
@@ -874,9 +878,9 @@ textarea.input {
   color: var(--green-text);
 }
 
-.status-btn.is-active[data-status="late"] {
-  background: var(--late-bg);
-  color: var(--late-fg);
+.status-btn.is-active[data-status="activity"] {
+  background: var(--activity-bg);
+  color: var(--activity-fg);
 }
 
 .status-btn.is-active[data-status="leave"] {
@@ -887,6 +891,11 @@ textarea.input {
 .status-btn.is-active[data-status="absent"] {
   background: var(--red-bg);
   color: var(--red);
+}
+
+.status-btn.is-active[data-status="truant"] {
+  background: var(--truant-bg);
+  color: var(--truant-fg);
 }
 
 /* ==================== RETROACTIVE TAB ==================== */
@@ -1146,9 +1155,10 @@ thead .sticky-col-3 {
 
 .sym-cell { font-weight: 700; font-size: 13px; }
 .sym-present { color: var(--green-text); }
-.sym-late { color: var(--late-fg); background: var(--late-bg); }
+.sym-activity { color: var(--activity-fg); background: var(--activity-bg); }
 .sym-leave { color: var(--leave-fg); background: var(--leave-bg); }
 .sym-absent { color: var(--red); background: var(--red-bg); }
+.sym-truant { color: var(--truant-fg); background: var(--truant-bg); }
 
 .pct-fail { color: var(--red); font-weight: 700; }
 .pct-pass { color: var(--green-text); font-weight: 600; }
@@ -2119,14 +2129,14 @@ thead .sticky-col-3 {
 
   #rollcall-table .status-seg {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     width: 100%;
   }
 
   #rollcall-table .status-btn {
     min-height: 38px;
-    padding: 5px 4px;
-    font-size: 13.5px;
+    padding: 5px 2px;
+    font-size: 12px;
   }
 
   #rollcall-table .rc-note-input {
@@ -2183,7 +2193,8 @@ thead .sticky-col-3 {
   #summary-table.is-compact-view td:nth-child(5),
   #summary-table.is-compact-view td:nth-child(6),
   #summary-table.is-compact-view td:nth-child(7),
-  #summary-table.is-compact-view td:nth-child(8) {
+  #summary-table.is-compact-view td:nth-child(8),
+  #summary-table.is-compact-view td:nth-child(9) {
     display: none;
   }
 
@@ -2209,14 +2220,14 @@ thead .sticky-col-3 {
     content: " คาบ";
   }
 
-  #summary-table.is-compact-view td:nth-child(9) {
+  #summary-table.is-compact-view td:nth-child(10) {
     grid-area: pct;
     font-size: 15px;
     font-weight: 700;
     text-align: right;
   }
 
-  #summary-table.is-compact-view td:nth-child(10) {
+  #summary-table.is-compact-view td:nth-child(11) {
     grid-area: status;
     font-size: 12px;
     font-weight: 700;

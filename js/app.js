@@ -262,8 +262,7 @@
           if (access.session) {
             var roster = Core.getCourseStudents(appState, course.id);
             var tally = Core.calculateSessionTally(access.session.records, roster, appState.settings);
-            var attended = tally.present + (appState.settings.countLateAsPresent ? tally.late : 0);
-            statusText = 'เช็คแล้ว ' + attended + '/' + tally.total + ' (' + tally.attendancePct.toFixed(0) + '%)';
+            statusText = 'เช็คแล้ว ' + tally.attended + '/' + tally.total + ' (' + tally.attendancePct.toFixed(0) + '%)';
           }
 
           tbody += '<td><button type="button" class="tt-slot-card ' + colorCls + ' ' + clickCls + '" ' +
@@ -347,8 +346,7 @@
       if (access.session) {
         var roster = Core.getCourseStudents(appState, course.id);
         var tally = Core.calculateSessionTally(access.session.records, roster, appState.settings);
-        var attended = tally.present + (appState.settings.countLateAsPresent ? tally.late : 0);
-        statusText = 'เช็คแล้ว ' + attended + '/' + tally.total + ' (' + tally.attendancePct.toFixed(0) + '%)';
+        statusText = 'เช็คแล้ว ' + tally.attended + '/' + tally.total + ' (' + tally.attendancePct.toFixed(0) + '%)';
       }
 
       var cardHtml = '<button type="button" class="mobile-tt-card ' + colorCls + ' ' + clickCls + '" ' +
@@ -389,7 +387,7 @@
     roster.forEach(function (st) {
       if (existing && existing.records && existing.records[st.id]) {
         nextRecords[st.id] = {
-          status: existing.records[st.id].status,
+          status: Core.normalizeStatus(existing.records[st.id].status) || 'present',
           note: existing.records[st.id].note || ''
         };
       } else {
@@ -444,18 +442,20 @@
     $('rc-tally-bar').innerHTML =
       '<span>ทั้งหมด <strong>' + tally.total + '</strong></span>' +
       '<span>มา <strong>' + tally.present + '</strong></span>' +
-      '<span>สาย <strong>' + tally.late + '</strong></span>' +
+      '<span>กิจกรรม <strong>' + tally.activity + '</strong></span>' +
       '<span>ลา <strong>' + tally.leave + '</strong></span>' +
       '<span>ขาด <strong>' + tally.absent + '</strong></span>' +
+      '<span>โดดเรียน <strong>' + tally.truant + '</strong></span>' +
       '<span>(<strong>' + tally.attendancePct.toFixed(1) + '%</strong>)</span>';
 
     var mobileTally = $('rc-mobile-tally');
     if (mobileTally) {
       mobileTally.innerHTML =
         'มา <strong>' + tally.present + '</strong> · ' +
-        'สาย <strong>' + tally.late + '</strong> · ' +
+        'กจก. <strong>' + tally.activity + '</strong> · ' +
         'ลา <strong>' + tally.leave + '</strong> · ' +
-        'ขาด <strong>' + tally.absent + '</strong>';
+        'ขาด <strong>' + tally.absent + '</strong> · ' +
+        'โดด <strong>' + tally.truant + '</strong>';
     }
   }
 
@@ -511,8 +511,8 @@
       '<th style="width:96px;" class="tc">รหัส</th>' +
       '<th>ชื่อ-นามสกุล</th>' +
       '<th style="width:110px;" class="tr">เวลาเรียนสะสม</th>' +
-      '<th style="width:240px;" class="tc">สถานะ</th>' +
-      '<th style="width:190px;">หมายเหตุ</th>' +
+      '<th style="width:310px;" class="tc">สถานะ</th>' +
+      '<th style="width:180px;">หมายเหตุ</th>' +
       '</tr></thead><tbody>';
 
     roster.forEach(function (st) {
@@ -532,7 +532,7 @@
         '</td>' +
         '<td class="tc">' +
           '<div class="status-seg">' +
-            ['present', 'late', 'leave', 'absent'].map(function (key) {
+            Core.STATUS_ORDER.map(function (key) {
               var active = rec.status === key ? ' is-active' : '';
               return '<button type="button" class="status-btn' + active + '" data-student-id="' + escapeHtml(st.id) + '" data-status="' + key + '">' + Core.STATUS_META[key].label + '</button>';
             }).join('') +
@@ -702,11 +702,11 @@
       });
     }
 
-    thead += '<th class="tc">รวม</th><th class="tc">มา</th><th class="tc">สาย</th><th class="tc">ลา</th><th class="tc">ขาด</th><th class="tr">ร้อยละ</th><th class="tc">ผล</th></tr></thead>';
+    thead += '<th class="tc">รวม</th><th class="tc">มา</th><th class="tc">กิจกรรม</th><th class="tc">ลา</th><th class="tc">ขาด</th><th class="tc">โดดเรียน</th><th class="tr">ร้อยละ</th><th class="tc">ผล</th></tr></thead>';
 
     var tbody = '<tbody>';
     if (filteredRows.length === 0) {
-      var colCount = 10 + (includeMatrix ? summary.sessions.length : 0);
+      var colCount = 11 + (includeMatrix ? summary.sessions.length : 0);
       tbody += '<tr><td colspan="' + colCount + '" class="tc" style="padding:24px;">ไม่พบข้อมูลที่ตรงตามเงื่อนไข</td></tr>';
     } else {
       filteredRows.forEach(function (row) {
@@ -730,9 +730,10 @@
         tbody +=
           '<td class="tc num">' + row.recordedSessions + '</td>' +
           '<td class="tc num">' + row.present + '</td>' +
-          '<td class="tc num">' + row.late + '</td>' +
+          '<td class="tc num">' + row.activity + '</td>' +
           '<td class="tc num">' + row.leave + '</td>' +
           '<td class="tc num">' + row.absent + '</td>' +
+          '<td class="tc num">' + row.truant + '</td>' +
           '<td class="tr num ' + pctCls + '">' + pctText + '</td>' +
           '<td class="tc ' + pctCls + '">' + statusText + '</td>' +
           '</tr>';
@@ -750,12 +751,12 @@
 
     var thead = '<thead><tr>' +
       '<th class="tc">ครั้งที่</th><th>วันที่</th><th class="tc">คาบ</th><th class="tc">เวลา</th>' +
-      '<th class="tc">มา</th><th class="tc">สาย</th><th class="tc">ลา</th><th class="tc">ขาด</th>' +
+      '<th class="tc">มา</th><th class="tc">กิจกรรม</th><th class="tc">ลา</th><th class="tc">ขาด</th><th class="tc">โดดเรียน</th>' +
       '<th class="tr">ร้อยละ</th><th>หัวข้อที่สอน</th><th class="tc">จัดการ</th></tr></thead>';
 
     var tbody = '<tbody>';
     if (summary.sessions.length === 0) {
-      tbody += '<tr><td colspan="11" class="tc" style="padding:24px;">ยังไม่มีบันทึกการเช็คชื่อในรายวิชานี้</td></tr>';
+      tbody += '<tr><td colspan="12" class="tc" style="padding:24px;">ยังไม่มีบันทึกการเช็คชื่อในรายวิชานี้</td></tr>';
     } else {
       summary.sessions.forEach(function (ses, idx) {
         var rawSes = Core.findSession(appState, ui.sumCourseId, ses.date, ses.periodNumber);
@@ -768,9 +769,10 @@
           '<td class="tc num">' + ses.periodNumber + '</td>' +
           '<td class="tc num">' + escapeHtml(periodMap[ses.periodNumber] || '-') + '</td>' +
           '<td class="tc num">' + ses.present + '</td>' +
-          '<td class="tc num">' + ses.late + '</td>' +
+          '<td class="tc num">' + ses.activity + '</td>' +
           '<td class="tc num">' + ses.leave + '</td>' +
           '<td class="tc num">' + ses.absent + '</td>' +
+          '<td class="tc num">' + ses.truant + '</td>' +
           '<td class="tr num">' + ses.attendancePct.toFixed(1) + '%</td>' +
           '<td>' + escapeHtml((ses.topic || '-') + retroNote) + '</td>' +
           '<td class="tc"><button type="button" class="btn btn-sm btn-secondary ses-header-btn" data-date="' + ses.date + '" data-period="' + ses.periodNumber + '">แก้ไข</button></td>' +
@@ -885,8 +887,7 @@
       $('set-year').value = cfg.academicYear || '';
       $('set-start-date').value = cfg.attendanceStartDate || '';
       $('set-min-pct').value = cfg.minAttendancePct != null ? cfg.minAttendancePct : 80;
-      $('set-late-penalty').value = cfg.latePenaltyEvery != null ? cfg.latePenaltyEvery : 0;
-      $('set-late-present').checked = !!cfg.countLateAsPresent;
+      $('set-activity-present').checked = cfg.countActivityAsPresent !== false;
       $('set-leave-present').checked = !!cfg.countLeaveAsPresent;
     } else if (ui.setupSubtab === 'admin') {
       renderIssuedCodesTable();
@@ -1844,8 +1845,7 @@
       appState.settings.academicYear = $('set-year').value.trim();
       appState.settings.attendanceStartDate = $('set-start-date').value.trim();
       appState.settings.minAttendancePct = Math.max(0, Math.min(100, Number($('set-min-pct').value) || 80));
-      appState.settings.latePenaltyEvery = Math.max(0, parseInt($('set-late-penalty').value, 10) || 0);
-      appState.settings.countLateAsPresent = $('set-late-present').checked;
+      appState.settings.countActivityAsPresent = $('set-activity-present').checked;
       appState.settings.countLeaveAsPresent = $('set-leave-present').checked;
       await runDbTask(function () { return DB.saveSettings(currentSession.userId, appState.settings, appState.periods); }, 'บันทึกการตั้งค่าลงฐานข้อมูลแล้ว');
       renderAll();

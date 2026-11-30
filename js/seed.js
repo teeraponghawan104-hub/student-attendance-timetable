@@ -10,8 +10,7 @@
         semester: '2',
         academicYear: '2569',
         minAttendancePct: 80,
-        countLateAsPresent: true,
-        latePenaltyEvery: 0,
+        countActivityAsPresent: true,
         countLeaveAsPresent: false,
         lunchAfterPeriod: 4
       }
@@ -174,8 +173,11 @@
           status = (tIdx % 2 === 0) ? 'leave' : (tIdx % 4 === 1 ? 'absent' : 'present');
           if (status === 'leave') note = 'ลากิจ';
         } else if (stIdx === 1 && tIdx % 3 === 1) {
-          status = 'late';
-          note = 'มาสาย 10 นาที';
+          status = 'activity';
+          note = 'ร่วมกิจกรรมโรงเรียน';
+        } else if (stIdx === 4 && tIdx % 4 === 1) {
+          status = 'truant';
+          note = 'ไม่เข้าห้องเรียน';
         } else if (stIdx === 7 && tIdx % 5 === 2) {
           status = 'leave';
           note = 'ลาป่วย';

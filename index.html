@@ -432,20 +432,14 @@
                   <label for="set-start-date">วันเริ่มเช็คชื่อ (เว้นว่างหากไม่จำกัด)</label>
                   <input type="date" id="set-start-date" class="input">
                 </div>
-                <div class="form-row-2">
-                  <div class="field">
-                    <label for="set-min-pct">เกณฑ์เวลาเรียนขั้นต่ำ (%)</label>
-                    <input type="number" id="set-min-pct" class="input" min="0" max="100" step="1" required>
-                  </div>
-                  <div class="field">
-                    <label for="set-late-penalty">หักสายทุก ๆ กี่ครั้ง = ขาด 1 คาบ (0 = ไม่หัก)</label>
-                    <input type="number" id="set-late-penalty" class="input" min="0" max="20" step="1" required>
-                  </div>
+                <div class="field">
+                  <label for="set-min-pct">เกณฑ์เวลาเรียนขั้นต่ำ (%)</label>
+                  <input type="number" id="set-min-pct" class="input" min="0" max="100" step="1" required>
                 </div>
                 <div class="checkbox-stack">
                   <label class="checkbox-label">
-                    <input type="checkbox" id="set-late-present">
-                    <span>นับ "มาสาย" เป็นการเข้าเรียน</span>
+                    <input type="checkbox" id="set-activity-present">
+                    <span>นับ "กิจกรรม" เป็นการเข้าเรียน</span>
                   </label>
                   <label class="checkbox-label">
                     <input type="checkbox" id="set-leave-present">

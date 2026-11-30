@@ -26,12 +26,11 @@ test('getWeekMonday and getWeekDays return Mon-Fri for any day in the week', () 
   assert.equal(days[4].dayName, 'ศุกร์');
 });
 
-test('calculateCourseSummary computes percentages, late penalties, leave rules, and mid-term students', () => {
+test('calculateCourseSummary computes percentages for present, activity, leave, absent, truant, and mid-term students', () => {
   const state = Core.createEmptyState({
     settings: {
       minAttendancePct: 80,
-      countLateAsPresent: true,
-      latePenaltyEvery: 3,
+      countActivityAsPresent: true,
       countLeaveAsPresent: false
     }
   });
@@ -50,7 +49,7 @@ test('calculateCourseSummary computes percentages, late penalties, leave rules, 
     periodNumber: 2,
     topic: 'เรื่องที่ 2',
     records: {
-      s1: { status: 'late', note: '' },
+      s1: { status: 'activity', note: 'แข่งทักษะ' },
       s2: { status: 'absent', note: '' },
       s3: { status: 'present', note: '' }
     }
@@ -61,7 +60,7 @@ test('calculateCourseSummary computes percentages, late penalties, leave rules, 
     periodNumber: 1,
     topic: 'เรื่องที่ 1',
     records: {
-      s1: { status: 'late', note: '' },
+      s1: { status: 'truant', note: 'โดดเรียน' },
       s2: { status: 'present', note: '' }
       // s3 transferred in later: no record in session 1
     }
@@ -72,9 +71,9 @@ test('calculateCourseSummary computes percentages, late penalties, leave rules, 
     periodNumber: 1,
     topic: 'เรื่องที่ 3',
     records: {
-      s1: { status: 'late', note: '' },
+      s1: { status: 'present', note: '' },
       s2: { status: 'leave', note: 'ลาป่วย' },
-      s3: { status: 'present', note: '' }
+      s3: { status: 'activity', note: 'กิจกรรมโรงเรียน' }
     }
   });
   Core.upsertSession(state, {
@@ -84,7 +83,7 @@ test('calculateCourseSummary computes percentages, late penalties, leave rules, 
     topic: 'เรื่องที่ 4',
     records: {
       s1: { status: 'present', note: '' },
-      s2: { status: 'present', note: '' },
+      s2: { status: 'truant', note: 'ไม่เข้าห้อง' },
       s3: { status: 'present', note: '' }
     }
   });
@@ -94,22 +93,27 @@ test('calculateCourseSummary computes percentages, late penalties, leave rules, 
   assert.equal(summary.sessions[0].date, '2026-11-10');
   assert.equal(summary.sessions[3].date, '2026-11-19');
 
-  // s1: 1 present + 3 late -> base 4, penalty floor(3/3)=1 -> 3/4 = 75% (below 80%)
+  // s1: 2 present + 1 activity (counted) + 1 truant (not counted) -> 3/4 = 75% (below 80%)
   const row1 = summary.rows[0];
-  assert.equal(row1.present, 1);
-  assert.equal(row1.late, 3);
-  assert.equal(row1.penalty, 1);
+  assert.equal(row1.present, 2);
+  assert.equal(row1.activity, 1);
+  assert.equal(row1.truant, 1);
   assert.equal(row1.percentage, 75);
   assert.equal(row1.passed, false);
+  assert.equal(row1.cells[0].symbol, 'ด');
+  assert.equal(row1.cells[1].symbol, 'ก');
 
-  // s2: 2 present + 1 leave (not counted) + 1 absent -> 2/4 = 50% (below 80%)
+  // s2: 1 present + 1 leave (not counted) + 1 absent + 1 truant -> 1/4 = 25% (below 80%)
   const row2 = summary.rows[1];
-  assert.equal(row2.percentage, 50);
+  assert.equal(row2.absent, 1);
+  assert.equal(row2.truant, 1);
+  assert.equal(row2.percentage, 25);
   assert.equal(row2.passed, false);
 
-  // s3: missing session 1 -> recorded 3 sessions, 3 present -> 100%
+  // s3: missing session 1 -> recorded 3 sessions (2 present + 1 activity) -> 100%
   const row3 = summary.rows[2];
   assert.equal(row3.recordedSessions, 3);
+  assert.equal(row3.activity, 1);
   assert.equal(row3.cells[0].symbol, '-');
   assert.equal(row3.percentage, 100);
   assert.equal(row3.passed, true);

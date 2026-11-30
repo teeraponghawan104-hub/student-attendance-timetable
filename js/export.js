@@ -32,7 +32,7 @@
       ['สถานศึกษา:', settings.schoolName || '-', '', 'ครูผู้สอน:', settings.teacherName || '-'],
       ['รายวิชา:', (course.code || '') + ' ' + (course.name || ''), '', 'ชั้นเรียน / ห้อง:', (course.classroom || '-') + (course.room ? ' (ห้อง ' + course.room + ')' : '')],
       ['ภาคเรียน/ปีการศึกษา:', (settings.semester || '-') + '/' + (settings.academicYear || '-'), '', 'ช่วงวันที่:', rangeText],
-      ['เกณฑ์เวลาเรียนขั้นต่ำ:', 'ร้อยละ ' + settings.minAttendancePct, '', 'หมายเหตุสัญลักษณ์:', 'ม = มา, ส = สาย, ล = ลา, ข = ขาด'],
+      ['เกณฑ์เวลาเรียนขั้นต่ำ:', 'ร้อยละ ' + settings.minAttendancePct, '', 'หมายเหตุสัญลักษณ์:', 'ม = มา, ก = กิจกรรม, ล = ลา, ข = ขาด, ด = โดดเรียน'],
       []
     ];
 
@@ -40,7 +40,7 @@
     summary.sessions.forEach(function (ses) {
       headerRow.push(ses.dateNumeric + ' ค.' + ses.periodNumber);
     });
-    headerRow.push('รวมคาบ', 'มา', 'สาย', 'ลา', 'ขาด', 'ร้อยละ (%)', 'ผลการประเมิน');
+    headerRow.push('รวมคาบ', 'มา', 'กิจกรรม', 'ลา', 'ขาด', 'โดดเรียน', 'ร้อยละ (%)', 'ผลการประเมิน');
     aoa.push(headerRow);
 
     summary.rows.forEach(function (row) {
@@ -51,9 +51,10 @@
       line.push(
         row.recordedSessions,
         row.present,
-        row.late,
+        row.activity,
         row.leave,
         row.absent,
+        row.truant,
         row.percentage !== null ? row.percentage : '-',
         row.percentage === null ? 'ยังไม่มีข้อมูล' : (row.passed ? 'ผ่านเกณฑ์' : 'ต่ำกว่าเกณฑ์')
       );
@@ -84,7 +85,7 @@
       ['บันทึกการสอนและสถิติการมาเรียนรายคาบ'],
       ['รายวิชา:', (course.code || '') + ' ' + (course.name || ''), 'ชั้นเรียน:', course.classroom || '-'],
       [],
-      ['ครั้งที่', 'วันที่', 'วัน', 'คาบที่', 'เวลา', 'มา', 'สาย', 'ลา', 'ขาด', 'ร้อยละเข้าเรียน (%)', 'หัวข้อที่สอน / บันทึก']
+      ['ครั้งที่', 'วันที่', 'วัน', 'คาบที่', 'เวลา', 'มา', 'กิจกรรม', 'ลา', 'ขาด', 'โดดเรียน', 'ร้อยละเข้าเรียน (%)', 'หัวข้อที่สอน / บันทึก']
     ];
 
     summary.sessions.forEach(function (ses, idx) {
@@ -95,9 +96,10 @@
         ses.periodNumber,
         periodMap[ses.periodNumber] || '-',
         ses.present,
-        ses.late,
+        ses.activity,
         ses.leave,
         ses.absent,
+        ses.truant,
         ses.attendancePct,
         ses.topic || '-'
       ]);
@@ -118,9 +120,10 @@
     cols.push(
       { wch: 9 },
       { wch: 7 },
+      { wch: 9 },
       { wch: 7 },
       { wch: 7 },
-      { wch: 7 },
+      { wch: 9 },
       { wch: 12 },
       { wch: 14 }
     );
@@ -145,7 +148,7 @@
     var wsLog = root.XLSX.utils.aoa_to_sheet(buildSessionsAOA(summary, state));
     wsLog['!cols'] = [
       { wch: 8 }, { wch: 14 }, { wch: 8 }, { wch: 8 }, { wch: 14 },
-      { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 18 }, { wch: 36 }
+      { wch: 7 }, { wch: 9 }, { wch: 7 }, { wch: 7 }, { wch: 9 }, { wch: 18 }, { wch: 36 }
     ];
     root.XLSX.utils.book_append_sheet(wb, wsLog, 'บันทึกการสอนรายคาบ');
 
@@ -250,7 +253,7 @@
     var Core = root.AttendanceApp.Core;
     return (
       '<div class="pdf-footer-sign">' +
-        '<div class="pdf-legend">สัญลักษณ์: ม = มาเรียน, ส = มาสาย, ล = ลา, ข = ขาดเรียน, - = ยังไม่บันทึก | พิมพ์เมื่อ ' + escapeHtml(Core.formatThaiDateFull(Core.getTodayISO())) + '</div>' +
+        '<div class="pdf-legend">สัญลักษณ์: ม = มาเรียน, ก = กิจกรรม, ล = ลา, ข = ขาดเรียน, ด = โดดเรียน, - = ยังไม่บันทึก | พิมพ์เมื่อ ' + escapeHtml(Core.formatThaiDateFull(Core.getTodayISO())) + '</div>' +
         '<div class="pdf-sign-box">' +
           '<div>ลงชื่อ ....................................................... ครูผู้สอน</div>' +
           '<div class="pdf-sign-name">(' + escapeHtml(summary.settings.teacherName) + ')</div>' +
@@ -296,13 +299,14 @@
           });
 
           if (isLastSessionBlock) {
-            html += '<th style="width:38px;">รวม</th>' +
-              '<th style="width:32px;">มา</th>' +
-              '<th style="width:32px;">สาย</th>' +
-              '<th style="width:32px;">ลา</th>' +
-              '<th style="width:32px;">ขาด</th>' +
-              '<th style="width:58px;">ร้อยละ</th>' +
-              '<th style="width:72px;">ผล</th>';
+            html += '<th style="width:36px;">รวม</th>' +
+              '<th style="width:30px;">มา</th>' +
+              '<th style="width:42px;">กิจกรรม</th>' +
+              '<th style="width:30px;">ลา</th>' +
+              '<th style="width:30px;">ขาด</th>' +
+              '<th style="width:36px;">โดด</th>' +
+              '<th style="width:54px;">ร้อยละ</th>' +
+              '<th style="width:68px;">ผล</th>';
           }
           html += '</tr></thead><tbody>';
 
@@ -324,9 +328,10 @@
               var statusCls = row.percentage !== null && !row.passed ? 'pdf-fail' : '';
               html += '<td class="tc">' + row.recordedSessions + '</td>' +
                 '<td class="tc">' + row.present + '</td>' +
-                '<td class="tc">' + row.late + '</td>' +
+                '<td class="tc">' + row.activity + '</td>' +
                 '<td class="tc">' + row.leave + '</td>' +
                 '<td class="tc">' + row.absent + '</td>' +
+                '<td class="tc">' + row.truant + '</td>' +
                 '<td class="tr ' + statusCls + '">' + pctText + '</td>' +
                 '<td class="tc ' + statusCls + '">' + statusText + '</td>';
             }
@@ -347,16 +352,17 @@
         var html = renderPdfPageHeaderHtml(summary, filter, pageNum, totalPortraitPages, 'สรุปร้อยละเวลาเรียนสะสม');
         html += '<table class="pdf-table">';
         html += '<thead><tr>' +
-          '<th style="width:38px;">เลขที่</th>' +
-          '<th style="width:82px;">รหัสประจำตัว</th>' +
+          '<th style="width:34px;">เลขที่</th>' +
+          '<th style="width:74px;">รหัสประจำตัว</th>' +
           '<th class="col-name">ชื่อ-นามสกุล</th>' +
-          '<th style="width:50px;">รวมคาบ</th>' +
-          '<th style="width:42px;">มา</th>' +
-          '<th style="width:42px;">สาย</th>' +
-          '<th style="width:42px;">ลา</th>' +
-          '<th style="width:42px;">ขาด</th>' +
-          '<th style="width:74px;">ร้อยละ (%)</th>' +
-          '<th style="width:88px;">ผลการประเมิน</th>' +
+          '<th style="width:44px;">รวม</th>' +
+          '<th style="width:36px;">มา</th>' +
+          '<th style="width:48px;">กิจกรรม</th>' +
+          '<th style="width:36px;">ลา</th>' +
+          '<th style="width:36px;">ขาด</th>' +
+          '<th style="width:46px;">โดดเรียน</th>' +
+          '<th style="width:68px;">ร้อยละ (%)</th>' +
+          '<th style="width:82px;">ผลการประเมิน</th>' +
           '</tr></thead><tbody>';
 
         rowChunk.forEach(function (row) {
@@ -369,9 +375,10 @@
             '<td class="tl">' + escapeHtml(row.student.fullName) + '</td>' +
             '<td class="tc">' + row.recordedSessions + '</td>' +
             '<td class="tc">' + row.present + '</td>' +
-            '<td class="tc">' + row.late + '</td>' +
+            '<td class="tc">' + row.activity + '</td>' +
             '<td class="tc">' + row.leave + '</td>' +
             '<td class="tc">' + row.absent + '</td>' +
+            '<td class="tc">' + row.truant + '</td>' +
             '<td class="tr ' + statusCls + '">' + pctText + '</td>' +
             '<td class="tc ' + statusCls + '">' + statusText + '</td>' +
             '</tr>';
