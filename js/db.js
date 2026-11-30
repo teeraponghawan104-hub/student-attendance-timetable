@@ -307,6 +307,30 @@
     return all;
   }
 
+  async function loadSchoolRoster() {
+    var sb = getClient();
+    try {
+      var rows = await selectAllRows(function () {
+        return sb
+          .from('school_roster_students')
+          .select('classroom, student_no, student_code, full_name')
+          .order('classroom', { ascending: true })
+          .order('student_no', { ascending: true });
+      });
+      return (rows || []).map(function (r) {
+        return {
+          classroom: String(r.classroom || '').trim(),
+          no: Number(r.student_no) || 1,
+          studentCode: String(r.student_code || '').trim(),
+          fullName: String(r.full_name || '').trim()
+        };
+      });
+    } catch (err) {
+      console.warn('Unable to load school_roster_students:', err);
+      return [];
+    }
+  }
+
   async function loadWorkspace(userId) {
     if (workspaceLoadInFlight[userId]) {
       return workspaceLoadInFlight[userId];
@@ -602,6 +626,7 @@
     signIn: signIn,
     signOut: signOut,
     updatePassword: updatePassword,
+    loadSchoolRoster: loadSchoolRoster,
     loadWorkspace: loadWorkspace,
     saveSettings: saveSettings,
     upsertCourse: upsertCourse,

@@ -672,6 +672,87 @@
     return parsed;
   }
 
+  function compareClassroomNames(a, b) {
+    var sa = String(a || '').trim();
+    var sb = String(b || '').trim();
+    var ma = sa.match(/(\d+)\s*\/\s*(\d+)/);
+    var mb = sb.match(/(\d+)\s*\/\s*(\d+)/);
+    if (ma && mb) {
+      var gradeDiff = parseInt(ma[1], 10) - parseInt(mb[1], 10);
+      if (gradeDiff !== 0) return gradeDiff;
+      var roomDiff = parseInt(ma[2], 10) - parseInt(mb[2], 10);
+      if (roomDiff !== 0) return roomDiff;
+    }
+    return sa.localeCompare(sb, 'th');
+  }
+
+  function groupSchoolRosterByClassroom(rosterList) {
+    var map = {};
+    (rosterList || []).forEach(function (item) {
+      var room = String(item.classroom || '').trim();
+      if (!room) return;
+      if (!map[room]) map[room] = [];
+      map[room].push({
+        no: Number(item.no || item.studentNo) || 0,
+        studentCode: String(item.studentCode || '').trim(),
+        fullName: String(item.fullName || '').trim()
+      });
+    });
+
+    return Object.keys(map)
+      .sort(compareClassroomNames)
+      .map(function (room) {
+        var list = map[room].slice().sort(function (x, y) {
+          return (Number(x.no) || 0) - (Number(y.no) || 0);
+        });
+        return { classroom: room, students: list };
+      });
+  }
+
+  function getStudentsForClassroom(rosterList, classroom) {
+    var target = String(classroom || '').trim();
+    if (!target) return [];
+    var groups = groupSchoolRosterByClassroom(rosterList);
+    var found = groups.find(function (g) { return g.classroom === target; });
+    return found ? found.students : [];
+  }
+
+  function buildMissingStudentsForCourse(existingRoster, templateStudents, courseId) {
+    var existing = existingRoster || [];
+    var existingCodes = {};
+    var existingNames = {};
+    var maxNo = 0;
+
+    existing.forEach(function (s) {
+      var code = String(s.studentCode || '').trim();
+      var name = String(s.fullName || '').trim().replace(/\s+/g, ' ');
+      if (code) existingCodes[code] = true;
+      if (name) existingNames[name] = true;
+      if (Number(s.no) > maxNo) maxNo = Number(s.no);
+    });
+
+    var isEmpty = existing.length === 0;
+    var toAdd = [];
+    (templateStudents || []).forEach(function (tpl, idx) {
+      var code = String(tpl.studentCode || '').trim();
+      var name = String(tpl.fullName || '').trim().replace(/\s+/g, ' ');
+      if (!name) return;
+      if ((code && existingCodes[code]) || existingNames[name]) return;
+      var nextNo = isEmpty ? (Number(tpl.no) || (idx + 1)) : (++maxNo);
+      toAdd.push({
+        id: createId(),
+        courseId: courseId,
+        no: nextNo,
+        studentCode: code,
+        fullName: name
+      });
+      if (code) existingCodes[code] = true;
+      existingNames[name] = true;
+    });
+
+    return toAdd;
+  }
+
   var api = {
     STATUS_META: STATUS_META,
     THAI_DAYS: THAI_DAYS,
@@ -707,7 +788,11 @@
     getMissingPastSlots: getMissingPastSlots,
     calculateSessionTally: calculateSessionTally,
     calculateCourseSummary: calculateCourseSummary,
-    parseStudentLines: parseStudentLines
+    parseStudentLines: parseStudentLines,
+    compareClassroomNames: compareClassroomNames,
+    groupSchoolRosterByClassroom: groupSchoolRosterByClassroom,
+    getStudentsForClassroom: getStudentsForClassroom,
+    buildMissingStudentsForCourse: buildMissingStudentsForCourse
   };
 
   if (typeof module !== 'undefined' && module.exports) {

@@ -2374,3 +2374,48 @@ thead .sticky-col-3 {
   font-weight: 600;
   padding: 6px 10px;
 }
+
+.modal-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.modal-mode-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+
+.modal-mode-btn.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.modal-mode-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.roster-auto-box,
+.roster-preview-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  line-height: 1.45;
+}

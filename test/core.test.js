@@ -263,3 +263,28 @@ test('attendanceStartDate suppresses red status and missing past slots before ch
   assert.equal(todayBeforeFutureStart.canClickOnTimetable, false);
   assert.equal(Core.getMissingPastSlots(state, today, 21).length, 0);
 });
+
+test('groupSchoolRosterByClassroom sorts classrooms naturally and buildMissingStudentsForCourse avoids duplicates', () => {
+  const roster = [
+    { classroom: 'ม.2/1', no: 2, studentCode: '7651', fullName: 'นักเรียน ข' },
+    { classroom: 'ม.1/2', no: 1, studentCode: '7743', fullName: 'นักเรียน ค' },
+    { classroom: 'ม.1/1', no: 1, studentCode: '7718', fullName: 'นักเรียน ก' },
+    { classroom: 'ม.2/1', no: 1, studentCode: '7650', fullName: 'นักเรียน ง' }
+  ];
+
+  const grouped = Core.groupSchoolRosterByClassroom(roster);
+  assert.deepEqual(grouped.map((g) => g.classroom), ['ม.1/1', 'ม.1/2', 'ม.2/1']);
+  assert.deepEqual(grouped[2].students.map((s) => s.no), [1, 2]);
+
+  const m21 = Core.getStudentsForClassroom(roster, 'ม.2/1');
+  const existing = [{ id: 's1', courseId: 'c1', no: 1, studentCode: '7650', fullName: 'นักเรียน ง' }];
+  const missing = Core.buildMissingStudentsForCourse(existing, m21, 'c1');
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].studentCode, '7651');
+  assert.equal(missing[0].no, 2);
+
+  // Empty course keeps template numbers 1..N
+  const allNew = Core.buildMissingStudentsForCourse([], m21, 'c2');
+  assert.equal(allNew.length, 2);
+  assert.deepEqual(allNew.map((s) => s.no), [1, 2]);
+});

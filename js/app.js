@@ -9,6 +9,11 @@
 
   var currentSession = null;
   var appState = null;
+  var schoolRoster = [];
+
+  function getSchoolClassroomGroups() {
+    return Core.groupSchoolRosterByClassroom(schoolRoster);
+  }
 
   var ui = {
     activeTab: 'timetable',
@@ -1085,30 +1090,140 @@
 
   function openTimetableSlotModal(dayOfWeek, periodNumber) {
     var courses = appState.courses || [];
-    if (courses.length === 0) {
-      showToast('กรุณาเพิ่มรายวิชาก่อน');
-      return;
-    }
+    var groups = getSchoolClassroomGroups();
     var currentSlot = Core.getTimetableSlot(appState, dayOfWeek, periodNumber);
     var dayName = Core.THAI_DAYS[dayOfWeek];
+    var defaultMode = (courses.length === 0 && groups.length > 0) ? 'new_room' : 'existing';
+
+    if (courses.length === 0 && groups.length === 0) {
+      openCourseModal(null);
+      showToast('กรุณาเพิ่มรายวิชาก่อนจัดตารางสอน');
+      return;
+    }
+
     var optionsHtml = '<option value="">-- ว่าง (ลบรายวิชาออกจากคาบนี้) --</option>' +
       courses.map(function (c) {
         var sel = currentSlot && currentSlot.courseId === c.id ? ' selected' : '';
-        return '<option value="' + escapeHtml(c.id) + '"' + sel + '>' + escapeHtml(c.code + ' ' + c.name + ' (' + c.classroom + ')') + '</option>';
+        var cnt = Core.getCourseStudents(appState, c.id).length;
+        var prefix = c.code ? (c.code + ' ') : '';
+        return '<option value="' + escapeHtml(c.id) + '"' + sel + '>' +
+          escapeHtml(prefix + c.name + ' (' + c.classroom + ') · ' + cnt + ' คน') +
+          '</option>';
       }).join('');
+
+    var roomOptionsHtml = groups.map(function (g) {
+      return '<option value="' + escapeHtml(g.classroom) + '">' + escapeHtml(g.classroom + ' (' + g.students.length + ' คน)') + '</option>';
+    }).join('') + '<option value="__custom__">-- พิมพ์ชื่อห้องเรียนเอง --</option>';
+
+    var switcherHtml = groups.length > 0
+      ? '<div class="modal-mode-tabs">' +
+          '<button type="button" class="modal-mode-btn' + (defaultMode === 'existing' ? ' is-active' : '') + '" data-mode="existing"' + (courses.length === 0 ? ' disabled' : '') + '>รายวิชาที่มีอยู่ (' + courses.length + ')</button>' +
+          '<button type="button" class="modal-mode-btn' + (defaultMode === 'new_room' ? ' is-active' : '') + '" data-mode="new_room">+ เลือกห้องใหม่ (ดึงชื่อ นร.)</button>' +
+        '</div>'
+      : '';
+
+    var firstRoom = groups.length > 0 ? groups[0] : null;
+    var firstRoomHint = firstRoom
+      ? ('ดึงรายชื่อนักเรียนห้อง ' + firstRoom.classroom + ' (' + firstRoom.students.length + ' คน) เข้าวิชานี้อัตโนมัติ')
+      : '';
 
     openModal('กำหนดตารางสอน: วัน' + dayName + ' คาบที่ ' + periodNumber,
       '<form id="tt-slot-form" class="form-stack">' +
-        '<div class="field"><label>รายวิชา / ชั้นเรียน</label><select id="tt-slot-course" class="input">' + optionsHtml + '</select></div>' +
-        '<div class="field"><label>หมายเหตุ (ถ้ามี)</label><input type="text" id="tt-slot-note" class="input" value="' + escapeHtml(currentSlot ? currentSlot.note : '') + '"></div>' +
-        '<div class="form-actions"><button type="submit" class="btn btn-primary">บันทึก</button></div>' +
+        switcherHtml +
+        '<div id="tt-mode-existing" class="form-stack' + (defaultMode !== 'existing' ? ' is-hidden' : '') + '">' +
+          '<div class="field"><label for="tt-slot-course">รายวิชา / ชั้นเรียน</label><select id="tt-slot-course" class="input">' + optionsHtml + '</select></div>' +
+        '</div>' +
+        (groups.length > 0
+          ? '<div id="tt-mode-new-room" class="form-stack' + (defaultMode !== 'new_room' ? ' is-hidden' : '') + '">' +
+              '<div class="field"><label for="tt-new-room">เลือกห้องเรียน (มีรายชื่อพร้อมเช็ค)</label><select id="tt-new-room" class="input">' + roomOptionsHtml + '</select></div>' +
+              '<div id="tt-new-room-custom-wrap" class="field is-hidden"><label for="tt-new-room-custom">ระบุชื่อชั้นเรียน</label><input type="text" id="tt-new-room-custom" class="input" placeholder="เช่น ม.1/3 หรือ ชุมนุม"></div>' +
+              '<div class="field"><label for="tt-new-name">ชื่อรายวิชา</label><input type="text" id="tt-new-name" class="input" placeholder="เช่น วิทยาศาสตร์พื้นฐาน"></div>' +
+              '<div class="form-row-2">' +
+                '<div class="field"><label for="tt-new-code">รหัสวิชา (ไม่บังคับ)</label><input type="text" id="tt-new-code" class="input" placeholder="เช่น ว21102"></div>' +
+                '<div class="field"><label for="tt-new-building">ห้องเรียน / อาคาร (ไม่บังคับ)</label><input type="text" id="tt-new-building" class="input" placeholder="เช่น 121"></div>' +
+              '</div>' +
+              '<div id="tt-new-roster-box" class="roster-auto-box">' +
+                '<label class="checkbox-label"><input type="checkbox" id="tt-new-auto-roster" checked><span id="tt-new-roster-label">' + escapeHtml(firstRoomHint) + '</span></label>' +
+              '</div>' +
+            '</div>'
+          : '') +
+        '<div class="field"><label for="tt-slot-note">หมายเหตุประจำคาบ (ถ้ามี)</label><input type="text" id="tt-slot-note" class="input" value="' + escapeHtml(currentSlot ? currentSlot.note : '') + '"></div>' +
+        '<div class="form-actions"><button type="submit" class="btn btn-primary" id="tt-slot-submit-btn">' + (defaultMode === 'new_room' ? 'สร้างวิชา + ดึงชื่อ นร. และจัดลงคาบ' : 'บันทึก') + '</button></div>' +
       '</form>'
     );
 
+    var activeMode = defaultMode;
+    var modeBtns = document.querySelectorAll('.modal-mode-btn');
+    modeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (btn.disabled) return;
+        activeMode = btn.dataset.mode;
+        modeBtns.forEach(function (b) { b.classList.toggle('is-active', b.dataset.mode === activeMode); });
+        $('tt-mode-existing').classList.toggle('is-hidden', activeMode !== 'existing');
+        if ($('tt-mode-new-room')) $('tt-mode-new-room').classList.toggle('is-hidden', activeMode !== 'new_room');
+        $('tt-slot-submit-btn').textContent = activeMode === 'new_room' ? 'สร้างวิชา + ดึงชื่อ นร. และจัดลงคาบ' : 'บันทึก';
+      });
+    });
+
+    var newRoomSelect = $('tt-new-room');
+    if (newRoomSelect) {
+      newRoomSelect.addEventListener('change', function () {
+        var val = newRoomSelect.value;
+        var isCustom = val === '__custom__';
+        $('tt-new-room-custom-wrap').classList.toggle('is-hidden', !isCustom);
+        $('tt-new-roster-box').classList.toggle('is-hidden', isCustom);
+        if (!isCustom) {
+          var stList = Core.getStudentsForClassroom(schoolRoster, val);
+          $('tt-new-roster-label').textContent = 'ดึงรายชื่อนักเรียนห้อง ' + val + ' (' + stList.length + ' คน) เข้าวิชานี้อัตโนมัติ';
+        }
+      });
+    }
+
     $('tt-slot-form').addEventListener('submit', async function (e) {
       e.preventDefault();
-      var courseId = $('tt-slot-course').value;
       var note = $('tt-slot-note').value;
+
+      if (activeMode === 'new_room') {
+        var selRoom = $('tt-new-room').value;
+        var classroom = selRoom === '__custom__' ? $('tt-new-room-custom').value.trim() : selRoom;
+        var name = $('tt-new-name').value.trim();
+        var code = $('tt-new-code').value.trim();
+        var building = $('tt-new-building').value.trim();
+        var autoImport = selRoom !== '__custom__' && $('tt-new-auto-roster').checked;
+
+        if (!classroom) { showToast('กรุณาระบุชื่อชั้นเรียน'); return; }
+        if (!name) { showToast('กรุณากรอกชื่อรายวิชา'); return; }
+
+        var newCourse = { id: Core.createId(), code: code, name: name, classroom: classroom, room: building };
+        var templateStudents = autoImport ? Core.getStudentsForClassroom(schoolRoster, classroom) : [];
+        var newStudents = templateStudents.length > 0
+          ? Core.buildMissingStudentsForCourse([], templateStudents, newCourse.id)
+          : [];
+        var slotObj = { id: Core.createId(), dayOfWeek: dayOfWeek, periodNumber: periodNumber, courseId: newCourse.id, note: note };
+
+        var toastText = newStudents.length > 0
+          ? ('เพิ่มวิชา ' + name + ' (' + classroom + ') พร้อมนักเรียน ' + newStudents.length + ' คน และจัดลงคาบแล้ว')
+          : ('เพิ่มวิชา ' + name + ' (' + classroom + ') และจัดลงคาบแล้ว');
+
+        await runDbTask(async function () {
+          await DB.upsertCourse(currentSession.userId, newCourse);
+          if (newStudents.length > 0) {
+            await DB.insertStudentsBulk(currentSession.userId, newStudents);
+          }
+          await DB.upsertTimetableSlot(currentSession.userId, slotObj);
+        }, toastText);
+
+        appState.courses.push(newCourse);
+        newStudents.forEach(function (st) { appState.students.push(st); });
+        Core.upsertTimetableSlot(appState, slotObj);
+        if (!ui.setupCourseId) ui.setupCourseId = newCourse.id;
+        if (!ui.sumCourseId) ui.sumCourseId = newCourse.id;
+        closeModal();
+        renderAll();
+        return;
+      }
+
+      var courseId = $('tt-slot-course').value;
       if (courseId) {
         var slot = Core.upsertTimetableSlot(appState, { dayOfWeek: dayOfWeek, periodNumber: periodNumber, courseId: courseId, note: note });
         await runDbTask(function () { return DB.upsertTimetableSlot(currentSession.userId, slot); }, 'บันทึกตารางสอนลงฐานข้อมูลแล้ว');
@@ -1124,36 +1239,178 @@
 
   function openCourseModal(course) {
     var isEdit = !!course;
+    var groups = getSchoolClassroomGroups();
+    var hasGroups = groups.length > 0;
+    var matchedGroup = isEdit
+      ? groups.find(function (g) { return g.classroom === String(course.classroom || '').trim(); })
+      : (hasGroups ? groups[0] : null);
+    var useCustomInitially = !hasGroups || (isEdit && !matchedGroup);
+
+    var classFieldHtml;
+    if (hasGroups) {
+      var roomOpts = groups.map(function (g) {
+        var sel = !useCustomInitially && matchedGroup && matchedGroup.classroom === g.classroom ? ' selected' : '';
+        return '<option value="' + escapeHtml(g.classroom) + '"' + sel + '>' + escapeHtml(g.classroom + ' (' + g.students.length + ' คน)') + '</option>';
+      }).join('') + '<option value="__custom__"' + (useCustomInitially ? ' selected' : '') + '>-- พิมพ์ชื่อห้องเอง --</option>';
+
+      classFieldHtml =
+        '<div class="field"><label for="cf-class-select">ชั้นเรียน</label><select id="cf-class-select" class="input">' + roomOpts + '</select></div>';
+    } else {
+      classFieldHtml =
+        '<div class="field"><label for="cf-class-custom">ชั้นเรียน</label><input id="cf-class-custom" class="input" required value="' + escapeHtml(isEdit ? course.classroom : '') + '" placeholder="เช่น ม.1/1"></div>';
+    }
+
+    var autoRosterHtml = (!isEdit && hasGroups)
+      ? '<div id="cf-auto-roster-box" class="roster-auto-box' + (useCustomInitially ? ' is-hidden' : '') + '">' +
+          '<label class="checkbox-label">' +
+            '<input type="checkbox" id="cf-auto-roster" checked>' +
+            '<span id="cf-auto-roster-label">ดึงรายชื่อนักเรียนห้อง ' + escapeHtml(matchedGroup.classroom) + ' (' + matchedGroup.students.length + ' คน) เข้าวิชานี้อัตโนมัติ</span>' +
+          '</label>' +
+        '</div>'
+      : '';
+
     openModal(isEdit ? 'แก้ไขรายวิชา' : 'เพิ่มรายวิชาใหม่',
       '<form id="course-form" class="form-stack">' +
         '<div class="form-row-2">' +
-          '<div class="field"><label>รหัสวิชา</label><input id="cf-code" class="input" required value="' + escapeHtml(isEdit ? course.code : '') + '" placeholder="เช่น ว22101"></div>' +
-          '<div class="field"><label>ชั้นเรียน</label><input id="cf-class" class="input" required value="' + escapeHtml(isEdit ? course.classroom : '') + '" placeholder="เช่น ม.2/1"></div>' +
+          '<div class="field"><label for="cf-code">รหัสวิชา (ไม่บังคับ)</label><input id="cf-code" class="input" value="' + escapeHtml(isEdit ? course.code : '') + '" placeholder="เช่น ว21102"></div>' +
+          classFieldHtml +
         '</div>' +
-        '<div class="field"><label>ชื่อรายวิชา</label><input id="cf-name" class="input" required value="' + escapeHtml(isEdit ? course.name : '') + '" placeholder="เช่น วิทยาศาสตร์พื้นฐาน"></div>' +
-        '<div class="field"><label>ห้องเรียน (ไม่บังคับ)</label><input id="cf-room" class="input" value="' + escapeHtml(isEdit ? course.room : '') + '" placeholder="เช่น 302"></div>' +
+        (hasGroups
+          ? '<div id="cf-class-custom-wrap" class="field' + (useCustomInitially ? '' : ' is-hidden') + '"><label for="cf-class-custom">ระบุชื่อชั้นเรียนเอง</label><input id="cf-class-custom" class="input" value="' + escapeHtml(useCustomInitially && isEdit ? course.classroom : '') + '" placeholder="เช่น ม.1/3 หรือ ชุมนุม"></div>'
+          : '') +
+        '<div class="field"><label for="cf-name">ชื่อรายวิชา</label><input id="cf-name" class="input" required value="' + escapeHtml(isEdit ? course.name : '') + '" placeholder="เช่น วิทยาศาสตร์พื้นฐาน"></div>' +
+        '<div class="field"><label for="cf-room">ห้องเรียน / อาคาร (ไม่บังคับ)</label><input id="cf-room" class="input" value="' + escapeHtml(isEdit ? course.room : '') + '" placeholder="เช่น 121"></div>' +
+        autoRosterHtml +
         '<div class="form-actions"><button type="submit" class="btn btn-primary">' + (isEdit ? 'บันทึก' : 'เพิ่มรายวิชา') + '</button></div>' +
       '</form>'
     );
 
+    var classSelect = $('cf-class-select');
+    if (classSelect) {
+      classSelect.addEventListener('change', function () {
+        var val = classSelect.value;
+        var isCustom = val === '__custom__';
+        if ($('cf-class-custom-wrap')) $('cf-class-custom-wrap').classList.toggle('is-hidden', !isCustom);
+        if ($('cf-auto-roster-box')) {
+          $('cf-auto-roster-box').classList.toggle('is-hidden', isCustom);
+          if (!isCustom) {
+            var stList = Core.getStudentsForClassroom(schoolRoster, val);
+            $('cf-auto-roster-label').textContent = 'ดึงรายชื่อนักเรียนห้อง ' + val + ' (' + stList.length + ' คน) เข้าวิชานี้อัตโนมัติ';
+          }
+        }
+      });
+    }
+
     $('course-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       var code = $('cf-code').value.trim();
-      var classroom = $('cf-class').value.trim();
+      var classroom = classSelect
+        ? (classSelect.value === '__custom__' ? $('cf-class-custom').value.trim() : classSelect.value)
+        : $('cf-class-custom').value.trim();
       var name = $('cf-name').value.trim();
       var room = $('cf-room').value.trim();
+      if (!classroom) { showToast('กรุณาระบุชั้นเรียน'); return; }
+      if (!name) { showToast('กรุณากรอกชื่อรายวิชา'); return; }
+
       var target = course;
+      var newStudents = [];
       if (isEdit) {
         target.code = code; target.classroom = classroom; target.name = name; target.room = room;
       } else {
         target = { id: Core.createId(), code: code, name: name, classroom: classroom, room: room };
+        var shouldImport = classSelect && classSelect.value !== '__custom__' && $('cf-auto-roster') && $('cf-auto-roster').checked;
+        if (shouldImport) {
+          var tpl = Core.getStudentsForClassroom(schoolRoster, classroom);
+          newStudents = Core.buildMissingStudentsForCourse([], tpl, target.id);
+        }
+      }
+
+      var doneMsg = isEdit
+        ? 'แก้ไขรายวิชาแล้ว'
+        : (newStudents.length > 0 ? ('เพิ่มรายวิชาพร้อมนักเรียน ' + newStudents.length + ' คนแล้ว') : 'เพิ่มรายวิชาใหม่แล้ว');
+
+      await runDbTask(async function () {
+        await DB.upsertCourse(currentSession.userId, target);
+        if (!isEdit && newStudents.length > 0) {
+          await DB.insertStudentsBulk(currentSession.userId, newStudents);
+        }
+      }, doneMsg);
+
+      if (!isEdit) {
         appState.courses.push(target);
+        newStudents.forEach(function (st) { appState.students.push(st); });
         ui.setupCourseId = target.id;
         ui.sumCourseId = target.id;
       }
-      await runDbTask(function () { return DB.upsertCourse(currentSession.userId, target); }, isEdit ? 'แก้ไขรายวิชาแล้ว' : 'เพิ่มรายวิชาใหม่แล้ว');
       closeModal();
       renderAll();
+    });
+  }
+
+  function openImportSchoolRosterModal() {
+    if (!ui.setupCourseId) { showToast('กรุณาสร้างรายวิชาก่อน'); return; }
+    var groups = getSchoolClassroomGroups();
+    if (groups.length === 0) {
+      showToast('ยังไม่มีรายชื่อนักเรียนแยกห้องในฐานข้อมูล');
+      return;
+    }
+    var course = Core.getCourseById(appState, ui.setupCourseId);
+    var existingRoster = Core.getCourseStudents(appState, ui.setupCourseId);
+    var matched = course
+      ? groups.find(function (g) { return g.classroom === String(course.classroom || '').trim(); })
+      : null;
+    var defaultRoom = matched ? matched.classroom : groups[0].classroom;
+
+    var optsHtml = groups.map(function (g) {
+      var sel = g.classroom === defaultRoom ? ' selected' : '';
+      return '<option value="' + escapeHtml(g.classroom) + '"' + sel + '>' + escapeHtml(g.classroom + ' (' + g.students.length + ' คน)') + '</option>';
+    }).join('');
+
+    openModal('ดึงรายชื่อนักเรียนจากฐานข้อมูลโรงเรียน',
+      '<form id="import-roster-form" class="form-stack">' +
+        '<p class="section-desc" style="margin-bottom:0;">นำเข้าสู่รายวิชา: <strong>' + escapeHtml((course.code ? course.code + ' ' : '') + course.name + ' (' + course.classroom + ')') + '</strong></p>' +
+        '<div class="field"><label for="import-room-select">เลือกห้องเรียนที่ต้องการดึงรายชื่อ</label><select id="import-room-select" class="input">' + optsHtml + '</select></div>' +
+        '<div id="import-room-preview" class="roster-preview-box"></div>' +
+        '<div class="form-actions"><button type="submit" class="btn btn-primary" id="btn-confirm-import-roster">นำเข้ารายชื่อ</button></div>' +
+      '</form>'
+    );
+
+    var selEl = $('import-room-select');
+    var previewEl = $('import-room-preview');
+    var submitBtn = $('btn-confirm-import-roster');
+
+    function updatePreview() {
+      var room = selEl.value;
+      var tpl = Core.getStudentsForClassroom(schoolRoster, room);
+      var missing = Core.buildMissingStudentsForCourse(existingRoster, tpl, ui.setupCourseId);
+      var sample = tpl.slice(0, 5).map(function (s) {
+        return s.no + '. ' + s.fullName + (s.studentCode ? ' (' + s.studentCode + ')' : '');
+      }).join('<br>');
+      var moreText = tpl.length > 5 ? ('<div class="retro-item-sub" style="margin-top:4px;">... และอีก ' + (tpl.length - 5) + ' คน</div>') : '';
+      var statusNote = missing.length === 0
+        ? '<div class="pct-pass" style="margin-bottom:6px;">รายชื่อห้อง ' + escapeHtml(room) + ' ทั้งหมด ' + tpl.length + ' คน อยู่ในวิชานี้ครบแล้ว</div>'
+        : '<div style="font-weight:700;margin-bottom:6px;">จะเพิ่มนักเรียนใหม่ ' + missing.length + ' คน (จากทั้งหมด ' + tpl.length + ' คน · ข้ามชื่อซ้ำอัตโนมัติ)</div>';
+      previewEl.innerHTML = statusNote + '<div class="retro-item-sub">' + sample + '</div>' + moreText;
+      submitBtn.disabled = missing.length === 0;
+      submitBtn.textContent = missing.length > 0 ? ('นำเข้ารายชื่อ ' + missing.length + ' คน') : 'มีรายชื่อครบแล้ว';
+    }
+
+    selEl.addEventListener('change', updatePreview);
+    updatePreview();
+
+    $('import-roster-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var room = selEl.value;
+      var tpl = Core.getStudentsForClassroom(schoolRoster, room);
+      var toAdd = Core.buildMissingStudentsForCourse(existingRoster, tpl, ui.setupCourseId);
+      if (toAdd.length === 0) {
+        showToast('รายชื่อห้องนี้ถูกเพิ่มครบแล้ว');
+        return;
+      }
+      await runDbTask(function () { return DB.insertStudentsBulk(currentSession.userId, toAdd); }, 'ดึงรายชื่อนักเรียนห้อง ' + room + ' จำนวน ' + toAdd.length + ' คนแล้ว');
+      toAdd.forEach(function (st) { appState.students.push(st); });
+      closeModal();
+      renderSetup();
     });
   }
 
@@ -1239,7 +1496,12 @@
     $('app-shell').classList.remove('is-hidden');
     setSyncState('saving', 'กำลังโหลดข้อมูลจากฐานข้อมูล...');
     try {
-      appState = await DB.loadWorkspace(session.userId);
+      var loaded = await Promise.all([
+        DB.loadWorkspace(session.userId),
+        DB.loadSchoolRoster()
+      ]);
+      appState = loaded[0];
+      schoolRoster = loaded[1] || [];
       setSyncState('ok', 'ฐานข้อมูลออนไลน์');
       switchTab('timetable');
     } catch (err) {
@@ -1251,6 +1513,7 @@
   function showLoginScreen() {
     currentSession = null;
     appState = null;
+    schoolRoster = [];
     $('app-shell').classList.add('is-hidden');
     $('login-screen').classList.remove('is-hidden');
     $('login-code').value = '';
@@ -1553,6 +1816,7 @@
     });
 
     $('setup-student-course').addEventListener('change', function (e) { ui.setupCourseId = e.target.value; renderSetup(); });
+    $('btn-import-school-roster').addEventListener('click', function () { openImportSchoolRosterModal(); });
     $('btn-add-student').addEventListener('click', function () { openStudentModal(null); });
     $('btn-bulk-students').addEventListener('click', function () { openBulkStudentsModal(); });
     $('students-table').addEventListener('click', async function (e) {
