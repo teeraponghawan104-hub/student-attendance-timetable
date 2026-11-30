@@ -187,6 +187,7 @@
         late_penalty_every: Number(settings.latePenaltyEvery) || 0,
         count_leave_as_present: Boolean(settings.countLeaveAsPresent),
         lunch_after_period: Number(settings.lunchAfterPeriod) || 4,
+        attendance_start_date: settings.attendanceStartDate ? String(settings.attendanceStartDate) : null,
         periods: periods || [],
         is_seeded: true,
         updated_at: new Date().toISOString()
@@ -353,7 +354,8 @@
           countLateAsPresent: Boolean(settingsRow.count_late_as_present),
           latePenaltyEvery: Number(settingsRow.late_penalty_every) || 0,
           countLeaveAsPresent: Boolean(settingsRow.count_leave_as_present),
-          lunchAfterPeriod: Number(settingsRow.lunch_after_period) || 4
+          lunchAfterPeriod: Number(settingsRow.lunch_after_period) || 4,
+          attendanceStartDate: settingsRow.attendance_start_date ? String(settingsRow.attendance_start_date) : ''
         },
         periods: Array.isArray(settingsRow.periods) && settingsRow.periods.length > 0
           ? settingsRow.periods

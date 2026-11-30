@@ -38,7 +38,8 @@
     countLateAsPresent: true,
     latePenaltyEvery: 0,
     countLeaveAsPresent: false,
-    lunchAfterPeriod: 4
+    lunchAfterPeriod: 4,
+    attendanceStartDate: ''
   };
 
   function pad2(n) {
@@ -299,8 +300,16 @@
     return slot ? slot.courseId : null;
   }
 
+  function getAttendanceStartDate(state) {
+    var raw = state && state.settings && state.settings.attendanceStartDate
+      ? String(state.settings.attendanceStartDate).trim()
+      : '';
+    return raw && parseDateLocal(raw) ? raw : '';
+  }
+
   function getSlotAccessState(state, dayDate, periodNumber, todayISO) {
     var today = todayISO || getTodayISO();
+    var startDate = getAttendanceStartDate(state);
     var dow = getDayOfWeek(dayDate);
     var slot = getTimetableSlot(state, dow, periodNumber);
     var course = slot ? getCourseById(state, slot.courseId) : null;
@@ -314,11 +323,39 @@
         canClickOnTimetable: false,
         requiresRetroactive: false,
         isFuture: false,
+        isBeforeStart: false,
         statusLabel: ''
       };
     }
 
     var session = findSession(state, course.id, dayDate, periodNumber);
+
+    if (startDate && dayDate < startDate) {
+      if (session) {
+        return {
+          hasCourse: true,
+          course: course,
+          session: session,
+          statusColor: 'green',
+          canClickOnTimetable: dayDate === today,
+          requiresRetroactive: dayDate < today,
+          isFuture: false,
+          isBeforeStart: true,
+          statusLabel: 'เช็คแล้ว'
+        };
+      }
+      return {
+        hasCourse: true,
+        course: course,
+        session: null,
+        statusColor: 'before_start',
+        canClickOnTimetable: false,
+        requiresRetroactive: false,
+        isFuture: false,
+        isBeforeStart: true,
+        statusLabel: dayDate < today ? 'ก่อนวันเริ่มเช็คชื่อ' : ('เริ่มเช็ค ' + formatThaiDateShort(startDate))
+      };
+    }
 
     if (dayDate === today) {
       return {
@@ -329,6 +366,7 @@
         canClickOnTimetable: true,
         requiresRetroactive: false,
         isFuture: false,
+        isBeforeStart: false,
         statusLabel: session ? 'เช็คแล้ว' : 'ยังไม่เช็คชื่อ'
       };
     }
@@ -342,6 +380,7 @@
         canClickOnTimetable: false,
         requiresRetroactive: true,
         isFuture: false,
+        isBeforeStart: false,
         statusLabel: session ? 'เช็คแล้ว' : 'ยังไม่เช็ค · ย้อนหลังเท่านั้น'
       };
     }
@@ -354,19 +393,27 @@
       canClickOnTimetable: false,
       requiresRetroactive: false,
       isFuture: true,
+      isBeforeStart: false,
       statusLabel: 'ยังไม่ถึงวันเรียน'
     };
   }
 
   function getMissingPastSlots(state, todayISO, lookbackDays) {
     var today = todayISO || getTodayISO();
+    var startDate = getAttendanceStartDate(state);
     var lookback = Number(lookbackDays) || 21;
-    var defaultStart = addDaysISO(today, -lookback);
-    var earliest = defaultStart;
+    var earliest;
 
-    (state.sessions || []).forEach(function (s) {
-      if (s.date && s.date < earliest) earliest = s.date;
-    });
+    if (startDate) {
+      if (startDate >= today) return [];
+      var maxStart = addDaysISO(today, -180);
+      earliest = startDate < maxStart ? maxStart : startDate;
+    } else {
+      earliest = addDaysISO(today, -lookback);
+      (state.sessions || []).forEach(function (s) {
+        if (s.date && s.date < earliest) earliest = s.date;
+      });
+    }
 
     var periodMap = {};
     (state.periods || []).forEach(function (p) {
@@ -655,6 +702,7 @@
     deleteSession: deleteSession,
     getSuggestedPeriodForDateCourse: getSuggestedPeriodForDateCourse,
     getCourseForDatePeriod: getCourseForDatePeriod,
+    getAttendanceStartDate: getAttendanceStartDate,
     getSlotAccessState: getSlotAccessState,
     getMissingPastSlots: getMissingPastSlots,
     calculateSessionTally: calculateSessionTally,

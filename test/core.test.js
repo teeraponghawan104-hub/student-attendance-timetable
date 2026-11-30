@@ -222,3 +222,44 @@ test('DEFAULT_PERIODS uses 08:40-12:00 morning and 13:00-15:30 afternoon with lu
   assert.deepEqual(Core.DEFAULT_PERIODS[6], { number: 7, start: '14:40', end: '15:30' });
   assert.equal(Core.DEFAULT_SETTINGS.lunchAfterPeriod, 4);
 });
+
+test('attendanceStartDate suppresses red status and missing past slots before chosen start date', () => {
+  const state = Core.createEmptyState({
+    settings: { attendanceStartDate: '2026-11-25' } // Wednesday
+  });
+  state.courses.push({ id: 'c1', code: 'ว22101', name: 'วิทยาศาสตร์', classroom: 'ม.2/1', room: '302' });
+  Core.upsertTimetableSlot(state, { dayOfWeek: 1, periodNumber: 1, courseId: 'c1' }); // Mon
+  Core.upsertTimetableSlot(state, { dayOfWeek: 3, periodNumber: 2, courseId: 'c1' }); // Wed
+  Core.upsertTimetableSlot(state, { dayOfWeek: 4, periodNumber: 3, courseId: 'c1' }); // Thu
+
+  const today = '2026-11-26'; // Thursday
+
+  // Mon Nov 23 (< start date Nov 25) -> NOT red, locked before_start
+  const beforeStart = Core.getSlotAccessState(state, '2026-11-23', 1, today);
+  assert.equal(beforeStart.statusColor, 'before_start');
+  assert.equal(beforeStart.isBeforeStart, true);
+  assert.equal(beforeStart.canClickOnTimetable, false);
+  assert.equal(beforeStart.requiresRetroactive, false);
+
+  // Wed Nov 25 (== start date, past) -> red & requiresRetroactive
+  const onStartPast = Core.getSlotAccessState(state, '2026-11-25', 2, today);
+  assert.equal(onStartPast.statusColor, 'red');
+  assert.equal(onStartPast.requiresRetroactive, true);
+
+  // Thu Nov 26 (today >= start date) -> red & clickable
+  const todaySlot = Core.getSlotAccessState(state, '2026-11-26', 3, today);
+  assert.equal(todaySlot.statusColor, 'red');
+  assert.equal(todaySlot.canClickOnTimetable, true);
+
+  // Missing past slots should include Wed Nov 25 ONLY, NOT Mon Nov 23
+  const missing = Core.getMissingPastSlots(state, today, 21);
+  assert.equal(missing.length, 1);
+  assert.equal(missing[0].date, '2026-11-25');
+
+  // Future start date (Mon Nov 30) -> even today is locked before_start and 0 missing past slots
+  state.settings.attendanceStartDate = '2026-11-30';
+  const todayBeforeFutureStart = Core.getSlotAccessState(state, '2026-11-26', 3, today);
+  assert.equal(todayBeforeFutureStart.statusColor, 'before_start');
+  assert.equal(todayBeforeFutureStart.canClickOnTimetable, false);
+  assert.equal(Core.getMissingPastSlots(state, today, 21).length, 0);
+});

@@ -146,6 +146,10 @@
             </div>
             <input type="date" id="timetable-week-date" class="input input-sm input-date" aria-label="เลือกสัปดาห์">
             <span id="week-range-label" class="week-label"></span>
+            <button type="button" id="btn-start-date" class="btn btn-secondary btn-sm btn-start-date" title="กำหนดวันเริ่มเช็คชื่อ">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span class="start-date-btn-label">กำหนดวันเริ่มเช็คชื่อ</span>
+            </button>
           </div>
 
           <div class="legend-row">
@@ -159,7 +163,13 @@
         <div id="mobile-tt-wrap" class="mobile-tt-wrap">
           <div class="mobile-tt-header">
             <div id="mobile-day-pills" class="mobile-day-pills"></div>
-            <button type="button" id="btn-mobile-full-grid" class="btn btn-ghost btn-sm">ดูตารางเต็ม</button>
+            <div class="mobile-tt-subbar">
+              <button type="button" id="btn-start-date-mobile" class="btn btn-secondary btn-sm btn-start-date" title="กำหนดวันเริ่มเช็คชื่อ">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span class="start-date-btn-label">กำหนดวันเริ่มเช็คชื่อ</span>
+              </button>
+              <button type="button" id="btn-mobile-full-grid" class="btn btn-ghost btn-sm">ดูตารางเต็ม</button>
+            </div>
           </div>
           <div id="mobile-tt-list" class="mobile-tt-list"></div>
         </div>
@@ -231,6 +241,10 @@
                 <h2 class="section-title">คาบเรียนที่ค้างเช็คชื่อ (สีแดง)</h2>
                 <p class="section-desc">รายการคาบเรียนที่ผ่านมาแล้วแต่ยังไม่ได้เช็คชื่อ สามารถกดเช็คชื่อย้อนหลังได้จากที่นี่</p>
               </div>
+              <button type="button" id="btn-retro-start-date" class="btn btn-secondary btn-sm btn-start-date" title="กำหนดวันเริ่มเช็คชื่อ">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span class="start-date-btn-label">กำหนดวันเริ่มเช็คชื่อ</span>
+              </button>
             </div>
             <div id="retro-missing-list" class="retro-list"></div>
           </div>
@@ -412,6 +426,10 @@
                     <label for="set-year">ปีการศึกษา (พ.ศ.)</label>
                     <input type="text" id="set-year" class="input" required>
                   </div>
+                </div>
+                <div class="field">
+                  <label for="set-start-date">วันเริ่มเช็คชื่อ (เว้นว่างหากไม่จำกัด)</label>
+                  <input type="date" id="set-start-date" class="input">
                 </div>
                 <div class="form-row-2">
                   <div class="field">

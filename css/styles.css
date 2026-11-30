@@ -662,7 +662,8 @@ textarea.input {
   border-left-color: var(--green);
 }
 
-.tt-slot-card.is-future {
+.tt-slot-card.is-future,
+.tt-slot-card.is-before-start {
   background: var(--surface-subtle);
   border-color: var(--border);
   border-left-color: var(--border-strong);
@@ -710,7 +711,8 @@ textarea.input {
 
 .tt-slot-card.is-red .tt-slot-status { color: var(--red); }
 .tt-slot-card.is-green .tt-slot-status { color: var(--green-text); }
-.tt-slot-card.is-future .tt-slot-status { color: var(--text-muted); }
+.tt-slot-card.is-future .tt-slot-status,
+.tt-slot-card.is-before-start .tt-slot-status { color: var(--text-muted); }
 
 /* ==================== ROLL CALL VIEW ==================== */
 .rc-top-bar {
@@ -941,6 +943,12 @@ textarea.input {
   background: var(--green-bg);
   border-color: var(--green-border);
   border-left-color: var(--green);
+}
+
+.retro-item.is-muted {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  border-left-color: var(--border-strong);
 }
 
 .retro-item-title {
@@ -1542,10 +1550,48 @@ thead .sticky-col-3 {
   border-left-color: var(--green);
 }
 
-.mobile-tt-card.is-future {
+.mobile-tt-card.is-future,
+.mobile-tt-card.is-before-start {
   background: var(--surface-subtle);
   border-color: var(--border);
   border-left-color: var(--border-strong);
+}
+
+.mobile-tt-card.is-before-start .tt-slot-status {
+  color: var(--text-muted);
+}
+
+.btn-start-date.is-set {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.btn-start-date.is-set:hover {
+  background: #dbeafe;
+}
+
+.mobile-tt-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.start-date-preview {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.quick-date-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .mobile-tt-card.is-clickable {
@@ -1777,6 +1823,7 @@ thead .sticky-col-3 {
   }
 
   #timetable-week-date,
+  #btn-start-date,
   .legend-row {
     display: none;
   }
@@ -1798,9 +1845,13 @@ thead .sticky-col-3 {
   }
 
   #btn-mobile-full-grid {
-    align-self: flex-end;
     font-size: 12.5px;
-    padding: 3px 8px;
+    padding: 4px 8px;
+  }
+
+  #btn-start-date-mobile {
+    font-size: 12.5px;
+    padding: 4px 10px;
   }
 
   #timetable-grid-card:not(.show-full-grid) {

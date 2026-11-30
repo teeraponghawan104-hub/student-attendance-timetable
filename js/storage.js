@@ -89,7 +89,8 @@
         teacherName: currentSettings.teacherName || Core.DEFAULT_SETTINGS.teacherName,
         semester: currentSettings.semester || Core.DEFAULT_SETTINGS.semester,
         academicYear: currentSettings.academicYear || Core.DEFAULT_SETTINGS.academicYear,
-        lunchAfterPeriod: currentSettings.lunchAfterPeriod != null ? currentSettings.lunchAfterPeriod : Core.DEFAULT_SETTINGS.lunchAfterPeriod
+        lunchAfterPeriod: currentSettings.lunchAfterPeriod != null ? currentSettings.lunchAfterPeriod : Core.DEFAULT_SETTINGS.lunchAfterPeriod,
+        attendanceStartDate: currentSettings.attendanceStartDate || ''
       }),
       periods: currentPeriods || undefined
     });

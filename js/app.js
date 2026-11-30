@@ -179,11 +179,23 @@
     renderAll();
   }
 
+  function renderStartDateButtons() {
+    var startDate = Core.getAttendanceStartDate(appState);
+    var label = startDate ? ('เริ่มเช็ค: ' + Core.formatThaiDateShort(startDate)) : 'กำหนดวันเริ่มเช็คชื่อ';
+    document.querySelectorAll('.btn-start-date').forEach(function (btn) {
+      btn.classList.toggle('is-set', Boolean(startDate));
+      var span = btn.querySelector('.start-date-btn-label');
+      if (span) span.textContent = label;
+    });
+  }
+
   function renderHeader() {
     var s = appState.settings;
     $('header-meta').textContent =
       (s.schoolName || 'สถานศึกษา') + ' · ภาคเรียน ' + (s.semester || '-') + '/' + (s.academicYear || '-');
     $('user-email-badge').textContent = currentSession ? currentSession.email : '';
+
+    renderStartDateButtons();
 
     var missing = Core.getMissingPastSlots(appState, Core.getTodayISO(), 21);
     var badge = $('retro-badge');
@@ -238,7 +250,7 @@
           var course = access.course;
           var colorCls = access.statusColor === 'red'
             ? 'is-red'
-            : (access.statusColor === 'green' ? 'is-green' : 'is-future');
+            : (access.statusColor === 'green' ? 'is-green' : (access.statusColor === 'before_start' ? 'is-before-start' : 'is-future'));
           var clickCls = access.canClickOnTimetable ? 'is-clickable' : 'is-locked';
 
           var statusText = access.statusLabel;
@@ -253,7 +265,8 @@
             'data-date="' + day.date + '" data-period="' + p.number + '" data-course-id="' + escapeHtml(course.id) + '" ' +
             'data-clickable="' + (access.canClickOnTimetable ? '1' : '0') + '" ' +
             'data-retro="' + (access.requiresRetroactive ? '1' : '0') + '" ' +
-            'data-future="' + (access.isFuture ? '1' : '0') + '">' +
+            'data-future="' + (access.isFuture ? '1' : '0') + '" ' +
+            'data-before-start="' + (access.isBeforeStart && !access.session ? '1' : '0') + '">' +
             '<div>' +
               '<div class="tt-course-code">' + escapeHtml(course.code) + ' · ' + escapeHtml(course.classroom) + '</div>' +
               '<div class="tt-course-name">' + escapeHtml(course.name) + '</div>' +
@@ -322,7 +335,7 @@
       var course = access.course;
       var colorCls = access.statusColor === 'red'
         ? 'is-red'
-        : (access.statusColor === 'green' ? 'is-green' : 'is-future');
+        : (access.statusColor === 'green' ? 'is-green' : (access.statusColor === 'before_start' ? 'is-before-start' : 'is-future'));
       var clickCls = access.canClickOnTimetable ? 'is-clickable' : 'is-locked';
 
       var statusText = access.statusLabel;
@@ -337,7 +350,8 @@
         'data-date="' + selectedDay.date + '" data-period="' + p.number + '" data-course-id="' + escapeHtml(course.id) + '" ' +
         'data-clickable="' + (access.canClickOnTimetable ? '1' : '0') + '" ' +
         'data-retro="' + (access.requiresRetroactive ? '1' : '0') + '" ' +
-        'data-future="' + (access.isFuture ? '1' : '0') + '">' +
+        'data-future="' + (access.isFuture ? '1' : '0') + '" ' +
+        'data-before-start="' + (access.isBeforeStart && !access.session ? '1' : '0') + '">' +
         '<div>' +
           '<div class="tt-course-code">คาบ ' + p.number + ' (' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + ') · ' + escapeHtml(course.classroom) + '</div>' +
           '<div class="tt-course-name">' + escapeHtml(course.code + ' ' + course.name) + '</div>' +
@@ -384,6 +398,12 @@
 
   function openRollCall(courseId, date, periodNumber, mode, returnTab) {
     var today = Core.getTodayISO();
+    var startDate = Core.getAttendanceStartDate(appState);
+    var existing = Core.findSession(appState, courseId, date, periodNumber);
+    if (startDate && date < startDate && !existing) {
+      showToast('ไม่สามารถเช็คชื่อก่อนวันเริ่มเช็คชื่อ (' + Core.formatThaiDateShort(startDate) + ') ได้');
+      return;
+    }
     if (date > today) {
       showToast('ยังไม่ถึงวันเรียน ไม่สามารถเช็คชื่อล่วงหน้าได้');
       return;
@@ -525,12 +545,22 @@
   function renderRetro() {
     var today = Core.getTodayISO();
     var yesterday = Core.addDaysISO(today, -1);
+    var startDate = Core.getAttendanceStartDate(appState);
     if (ui.retroDate >= today) ui.retroDate = yesterday;
+    if (startDate && startDate <= yesterday && ui.retroDate < startDate) {
+      ui.retroDate = startDate;
+    }
 
     var missing = Core.getMissingPastSlots(appState, today, 21);
     var missingEl = $('retro-missing-list');
     if (missing.length === 0) {
-      missingEl.innerHTML = '<div class="empty-state is-good">ไม่มีคาบเรียนค้างเช็คย้อนหลังในช่วง 3 สัปดาห์ที่ผ่านมา</div>';
+      var emptyMsg = 'ไม่มีคาบเรียนค้างเช็คย้อนหลังในช่วง 3 สัปดาห์ที่ผ่านมา';
+      if (startDate && startDate >= today) {
+        emptyMsg = 'กำหนดเริ่มเช็คชื่อวัน' + Core.formatThaiDateFull(startDate) + ' (ยังไม่มีคาบค้างเช็ค)';
+      } else if (startDate) {
+        emptyMsg = 'ไม่มีคาบเรียนค้างเช็คชื่อตั้งแต่วันที่ ' + Core.formatThaiDateShort(startDate);
+      }
+      missingEl.innerHTML = '<div class="empty-state is-good">' + escapeHtml(emptyMsg) + '</div>';
     } else {
       missingEl.innerHTML = missing.map(function (m) {
         return '<div class="retro-item is-red">' +
@@ -545,6 +575,7 @@
 
     var dateInp = $('retro-date-input');
     dateInp.max = yesterday;
+    dateInp.min = (startDate && startDate <= yesterday) ? startDate : '';
     dateInp.value = ui.retroDate;
     $('retro-date-thai').textContent = Core.formatThaiDateFull(ui.retroDate);
 
@@ -555,27 +586,44 @@
       .sort(function (a, b) { return Number(a.periodNumber) - Number(b.periodNumber); });
 
     var dayEl = $('retro-day-slots');
+    var isBeforeStart = Boolean(startDate && ui.retroDate < startDate);
     if (dow > 5) {
       dayEl.innerHTML = '<div class="empty-state">วันที่เลือกเป็นวันเสาร์–อาทิตย์ ไม่มีตารางสอนปกติ</div>';
     } else if (daySlots.length === 0) {
       dayEl.innerHTML = '<div class="empty-state">ไม่มีรายวิชาในตารางสอนวันนี้</div>';
     } else {
-      dayEl.innerHTML = daySlots.map(function (slot) {
-        var course = Core.getCourseById(appState, slot.courseId);
-        if (!course) return '';
-        var ses = Core.findSession(appState, course.id, ui.retroDate, slot.periodNumber);
-        var cls = ses ? 'is-green' : 'is-red';
-        var btnLabel = ses ? 'แก้ไขย้อนหลัง' : 'เช็คชื่อย้อนหลัง';
-        var btnCls = ses ? 'btn-secondary' : 'btn-danger-outline';
-        var statusTxt = ses ? 'เช็คแล้ว' + (ses.isRetroactive ? ' (บันทึกย้อนหลัง)' : '') : 'ยังไม่เช็คชื่อ';
-        return '<div class="retro-item ' + cls + '">' +
-          '<div>' +
-            '<div class="retro-item-title">คาบ ' + slot.periodNumber + ' · ' + escapeHtml(course.code + ' ' + course.name + ' (' + course.classroom + ')') + '</div>' +
-            '<div class="retro-item-sub">' + escapeHtml(statusTxt) + '</div>' +
-          '</div>' +
-          '<button type="button" class="btn ' + btnCls + ' btn-sm btn-open-retro" data-course-id="' + escapeHtml(course.id) + '" data-date="' + ui.retroDate + '" data-period="' + slot.periodNumber + '">' + btnLabel + '</button>' +
-        '</div>';
-      }).join('');
+      var hasAnyExisting = daySlots.some(function (slot) {
+        var c = Core.getCourseById(appState, slot.courseId);
+        return c && Core.findSession(appState, c.id, ui.retroDate, slot.periodNumber);
+      });
+      if (isBeforeStart && !hasAnyExisting) {
+        dayEl.innerHTML = '<div class="empty-state">วันที่เลือกอยู่ก่อนวันเริ่มเช็คชื่อที่กำหนดไว้ (เริ่มวันที่ ' + escapeHtml(Core.formatThaiDateShort(startDate)) + ')</div>';
+      } else {
+        dayEl.innerHTML = daySlots.map(function (slot) {
+          var course = Core.getCourseById(appState, slot.courseId);
+          if (!course) return '';
+          var ses = Core.findSession(appState, course.id, ui.retroDate, slot.periodNumber);
+          if (isBeforeStart && !ses) {
+            return '<div class="retro-item is-muted">' +
+              '<div>' +
+                '<div class="retro-item-title">คาบ ' + slot.periodNumber + ' · ' + escapeHtml(course.code + ' ' + course.name + ' (' + course.classroom + ')') + '</div>' +
+                '<div class="retro-item-sub">ก่อนวันเริ่มเช็คชื่อ (' + escapeHtml(Core.formatThaiDateShort(startDate)) + ')</div>' +
+              '</div>' +
+            '</div>';
+          }
+          var cls = ses ? 'is-green' : 'is-red';
+          var btnLabel = ses ? 'แก้ไขย้อนหลัง' : 'เช็คชื่อย้อนหลัง';
+          var btnCls = ses ? 'btn-secondary' : 'btn-danger-outline';
+          var statusTxt = ses ? 'เช็คแล้ว' + (ses.isRetroactive ? ' (บันทึกย้อนหลัง)' : '') : 'ยังไม่เช็คชื่อ';
+          return '<div class="retro-item ' + cls + '">' +
+            '<div>' +
+              '<div class="retro-item-title">คาบ ' + slot.periodNumber + ' · ' + escapeHtml(course.code + ' ' + course.name + ' (' + course.classroom + ')') + '</div>' +
+              '<div class="retro-item-sub">' + escapeHtml(statusTxt) + '</div>' +
+            '</div>' +
+            '<button type="button" class="btn ' + btnCls + ' btn-sm btn-open-retro" data-course-id="' + escapeHtml(course.id) + '" data-date="' + ui.retroDate + '" data-period="' + slot.periodNumber + '">' + btnLabel + '</button>' +
+          '</div>';
+        }).join('');
+      }
     }
   }
 
@@ -830,6 +878,7 @@
       $('set-teacher').value = cfg.teacherName || '';
       $('set-semester').value = cfg.semester || '';
       $('set-year').value = cfg.academicYear || '';
+      $('set-start-date').value = cfg.attendanceStartDate || '';
       $('set-min-pct').value = cfg.minAttendancePct != null ? cfg.minAttendancePct : 80;
       $('set-late-penalty').value = cfg.latePenaltyEvery != null ? cfg.latePenaltyEvery : 0;
       $('set-late-present').checked = !!cfg.countLateAsPresent;
@@ -962,6 +1011,76 @@
   function closeModal() {
     $('modal-backdrop').classList.add('is-hidden');
     $('modal-body').innerHTML = '';
+  }
+
+  function openStartDateModal() {
+    var today = Core.getTodayISO();
+    var tomorrow = Core.addDaysISO(today, 1);
+    var nextMonday = Core.addDaysISO(Core.getWeekMonday(today), 7);
+    var currentStart = Core.getAttendanceStartDate(appState);
+
+    function formatPreview(iso) {
+      if (!iso || !Core.parseDateLocal(iso)) {
+        return 'ยังไม่กำหนด (นับตามตารางสอนปกติ)';
+      }
+      return 'เริ่มเช็คชื่อตั้งแต่วัน' + Core.formatThaiDateFull(iso) + ' เป็นต้นไป';
+    }
+
+    openModal('กำหนดวันเริ่มเช็คชื่อ',
+      '<form id="start-date-form" class="form-stack">' +
+        '<p class="section-desc" style="margin-bottom:0;">เลือกวันที่ต้องการเริ่มเช็คชื่อ ระบบจะไม่แสดงสีแดงและไม่นับค้างเช็คในวันก่อนหน้าวันที่กำหนด</p>' +
+        '<div class="field">' +
+          '<label for="modal-start-date-input">วันที่เริ่มเช็คชื่อ</label>' +
+          '<input type="date" id="modal-start-date-input" class="input" value="' + escapeHtml(currentStart) + '">' +
+        '</div>' +
+        '<div id="modal-start-date-preview" class="start-date-preview">' + escapeHtml(formatPreview(currentStart)) + '</div>' +
+        '<div class="quick-date-row">' +
+          '<button type="button" class="btn btn-sm btn-secondary btn-quick-start" data-date="' + today + '">เริ่มวันนี้</button>' +
+          '<button type="button" class="btn btn-sm btn-secondary btn-quick-start" data-date="' + tomorrow + '">พรุ่งนี้</button>' +
+          '<button type="button" class="btn btn-sm btn-secondary btn-quick-start" data-date="' + nextMonday + '">จันทร์หน้า</button>' +
+          '<button type="button" class="btn btn-sm btn-ghost btn-quick-start" data-date="">ไม่จำกัด</button>' +
+        '</div>' +
+        '<div class="form-actions">' +
+          '<button type="submit" class="btn btn-primary">บันทึกวันเริ่มเช็คชื่อ</button>' +
+        '</div>' +
+      '</form>'
+    );
+
+    var inp = $('modal-start-date-input');
+    var preview = $('modal-start-date-preview');
+    function updatePreview() {
+      preview.textContent = formatPreview(inp.value.trim());
+    }
+    inp.addEventListener('input', updatePreview);
+    inp.addEventListener('change', updatePreview);
+
+    document.querySelectorAll('.btn-quick-start').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        inp.value = btn.dataset.date || '';
+        updatePreview();
+      });
+    });
+
+    $('start-date-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var nextVal = inp.value.trim();
+      if (nextVal && !Core.parseDateLocal(nextVal)) {
+        showToast('รูปแบบวันที่ไม่ถูกต้อง');
+        return;
+      }
+      appState.settings.attendanceStartDate = nextVal;
+      var msg = nextVal
+        ? ('บันทึกวันเริ่มเช็คชื่อเป็น ' + Core.formatThaiDateShort(nextVal) + ' แล้ว')
+        : 'ยกเลิกการจำกัดวันเริ่มเช็คชื่อแล้ว';
+      await runDbTask(function () { return DB.saveSettings(currentSession.userId, appState.settings, appState.periods); }, msg);
+      if (nextVal) {
+        ui.timetableMonday = Core.getWeekMonday(nextVal);
+        var dow = Core.getDayOfWeek(nextVal);
+        if (dow >= 1 && dow <= 5) ui.mobileDayOfWeek = dow;
+      }
+      closeModal();
+      renderAll();
+    });
   }
 
   function openTimetableSlotModal(dayOfWeek, periodNumber) {
@@ -1217,7 +1336,10 @@
       var card = e.target.closest('.tt-slot-card');
       if (!card) return;
       if (card.dataset.clickable !== '1') {
-        if (card.dataset.retro === '1') {
+        if (card.dataset.beforeStart === '1') {
+          var sd = Core.getAttendanceStartDate(appState);
+          showToast('ยังไม่เปิดเช็คชื่อ (กำหนดเริ่มเช็คตั้งแต่วันที่ ' + Core.formatThaiDateShort(sd) + ')');
+        } else if (card.dataset.retro === '1') {
           showToast('เลยวันเรียนแล้ว กรุณาเช็คชื่อผ่านเมนู "เช็คชื่อย้อนหลัง"');
         } else if (card.dataset.future === '1') {
           showToast('ยังไม่ถึงวันเรียน ไม่สามารถเช็คชื่อล่วงหน้าได้');
@@ -1225,6 +1347,10 @@
         return;
       }
       openRollCall(card.dataset.courseId, card.dataset.date, Number(card.dataset.period), 'today', 'timetable');
+    });
+
+    document.querySelectorAll('.btn-start-date').forEach(function (btn) {
+      btn.addEventListener('click', openStartDateModal);
     });
 
     // Roll Call View
@@ -1452,12 +1578,13 @@
       appState.settings.teacherName = $('set-teacher').value.trim();
       appState.settings.semester = $('set-semester').value.trim();
       appState.settings.academicYear = $('set-year').value.trim();
+      appState.settings.attendanceStartDate = $('set-start-date').value.trim();
       appState.settings.minAttendancePct = Math.max(0, Math.min(100, Number($('set-min-pct').value) || 80));
       appState.settings.latePenaltyEvery = Math.max(0, parseInt($('set-late-penalty').value, 10) || 0);
       appState.settings.countLateAsPresent = $('set-late-present').checked;
       appState.settings.countLeaveAsPresent = $('set-leave-present').checked;
       await runDbTask(function () { return DB.saveSettings(currentSession.userId, appState.settings, appState.periods); }, 'บันทึกการตั้งค่าลงฐานข้อมูลแล้ว');
-      renderHeader();
+      renderAll();
     });
 
     $('password-form').addEventListener('submit', async function (e) {
@@ -1642,7 +1769,10 @@
       var card = e.target.closest('.mobile-tt-card');
       if (!card) return;
       if (card.dataset.clickable !== '1') {
-        if (card.dataset.retro === '1') {
+        if (card.dataset.beforeStart === '1') {
+          var sd = Core.getAttendanceStartDate(appState);
+          showToast('ยังไม่เปิดเช็คชื่อ (กำหนดเริ่มเช็คตั้งแต่วันที่ ' + Core.formatThaiDateShort(sd) + ')');
+        } else if (card.dataset.retro === '1') {
           showToast('เลยวันเรียนแล้ว กรุณาเช็คชื่อผ่านเมนู "เช็คชื่อย้อนหลัง"');
         } else if (card.dataset.future === '1') {
           showToast('ยังไม่ถึงวันเรียน ไม่สามารถเช็คชื่อล่วงหน้าได้');
