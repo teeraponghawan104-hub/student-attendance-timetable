@@ -292,3 +292,82 @@ test('groupSchoolRosterByClassroom sorts classrooms naturally and buildMissingSt
   assert.equal(allNew.length, 2);
   assert.deepEqual(allNew.map((s) => s.no), [1, 2]);
 });
+
+test('moveOrSwapTimetableSlot moves and swaps slots along with checked attendance sessions', () => {
+  const state = Core.createEmptyState();
+  state.courses.push(
+    { id: 'c1', code: 'ว21102', name: 'วิทยาศาสตร์', classroom: 'ม.1/1', room: '121' },
+    { id: 'c2', code: 'ว23102', name: 'วิทยาศาสตร์ 6', classroom: 'ม.3/1', room: '121' }
+  );
+  Core.upsertTimetableSlot(state, { dayOfWeek: 3, periodNumber: 2, courseId: 'c1', note: 'แล็บ' });
+  Core.upsertTimetableSlot(state, { dayOfWeek: 3, periodNumber: 4, courseId: 'c2', note: '' });
+  Core.upsertSession(state, {
+    courseId: 'c1',
+    date: '2026-12-02',
+    periodNumber: 2,
+    records: { s1: { status: 'present', note: '' } }
+  });
+
+  // Move checked Wed P2 -> empty Wed P3 with moveSession=true
+  const resMove = Core.moveOrSwapTimetableSlot(state, 3, 2, 3, 3, {
+    moveSession: true,
+    fromDate: '2026-12-02',
+    toDate: '2026-12-02',
+    todayISO: '2026-12-02'
+  });
+  assert.equal(resMove.changed, true);
+  assert.equal(resMove.swapped, false);
+  assert.equal(resMove.movedSessions.length, 1);
+  assert.equal(Core.getTimetableSlot(state, 3, 2), null);
+  assert.equal(Core.getTimetableSlot(state, 3, 3).courseId, 'c1');
+  assert.equal(Core.findSession(state, 'c1', '2026-12-02', 2), null);
+  assert.ok(Core.findSession(state, 'c1', '2026-12-02', 3));
+
+  // Swap Wed P3 (c1, checked) <-> Wed P4 (c2, unchecked)
+  const resSwap = Core.moveOrSwapTimetableSlot(state, 3, 3, 3, 4, {
+    moveSession: true,
+    fromDate: '2026-12-02',
+    toDate: '2026-12-02',
+    todayISO: '2026-12-02'
+  });
+  assert.equal(resSwap.changed, true);
+  assert.equal(resSwap.swapped, true);
+  assert.equal(resSwap.updatedSlots.length, 2);
+  assert.equal(Core.getTimetableSlot(state, 3, 3).courseId, 'c2');
+  assert.equal(Core.getTimetableSlot(state, 3, 4).courseId, 'c1');
+  assert.ok(Core.findSession(state, 'c1', '2026-12-02', 4));
+
+  // Moving into a future date skips moving session but moves timetable slot
+  const resFuture = Core.moveOrSwapTimetableSlot(state, 3, 4, 4, 4, {
+    moveSession: true,
+    fromDate: '2026-12-02',
+    toDate: '2026-12-03',
+    todayISO: '2026-12-02'
+  });
+  assert.equal(resFuture.changed, true);
+  assert.equal(resFuture.movedSessions.length, 0);
+  assert.equal(resFuture.sessionSkippedReason, 'future');
+  assert.equal(Core.getTimetableSlot(state, 4, 4).courseId, 'c1');
+  assert.ok(Core.findSession(state, 'c1', '2026-12-02', 4));
+
+  // Swapping two periods of the SAME course (one checked, one unchecked) moves the checked session cleanly once
+  Core.upsertTimetableSlot(state, { dayOfWeek: 3, periodNumber: 1, courseId: 'c2', note: '' });
+  Core.upsertTimetableSlot(state, { dayOfWeek: 3, periodNumber: 2, courseId: 'c2', note: '' });
+  Core.upsertSession(state, {
+    courseId: 'c2',
+    date: '2026-12-02',
+    periodNumber: 2,
+    records: { s1: { status: 'activity', note: '' } }
+  });
+  const resSameCourse = Core.moveOrSwapTimetableSlot(state, 3, 2, 3, 1, {
+    moveSession: true,
+    fromDate: '2026-12-02',
+    toDate: '2026-12-02',
+    todayISO: '2026-12-02'
+  });
+  assert.equal(resSameCourse.changed, true);
+  assert.equal(resSameCourse.swapped, true);
+  assert.equal(resSameCourse.movedSessions.length, 1);
+  assert.ok(Core.findSession(state, 'c2', '2026-12-02', 1));
+  assert.equal(Core.findSession(state, 'c2', '2026-12-02', 2), null);
+});

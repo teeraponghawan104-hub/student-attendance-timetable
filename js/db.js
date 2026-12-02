@@ -521,6 +521,81 @@
     if (res.error) throw new Error(res.error.message);
   }
 
+  async function updateTimetableSlotsBatch(userId, slots) {
+    if (!slots || slots.length === 0) return;
+    var sb = getClient();
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i];
+      var res = await sb
+        .from('timetable_slots')
+        .update({
+          course_id: s.courseId,
+          day_of_week: Number(s.dayOfWeek),
+          period_number: Number(s.periodNumber),
+          note: s.note || ''
+        })
+        .eq('id', s.id)
+        .eq('teacher_id', userId);
+      if (res.error) throw new Error(res.error.message);
+    }
+  }
+
+  async function moveAttendanceSessionsBatch(userId, sessions) {
+    if (!sessions || sessions.length === 0) return;
+    var sb = getClient();
+    // If swapping 2 sessions of the same course, park the first on a temporary period (12..1) to avoid unique collision
+    if (sessions.length === 2 && sessions[0].courseId === sessions[1].courseId) {
+      var used = {};
+      used[Number(sessions[0].periodNumber)] = true;
+      used[Number(sessions[1].periodNumber)] = true;
+      var tempPeriod = 12;
+      while (used[tempPeriod] && tempPeriod > 1) tempPeriod -= 1;
+      var parkRes = await sb
+        .from('attendance_sessions')
+        .update({ period_number: tempPeriod, updated_at: sessions[0].updatedAt || new Date().toISOString() })
+        .eq('id', sessions[0].id)
+        .eq('teacher_id', userId);
+      if (parkRes.error) throw new Error(parkRes.error.message);
+
+      var secondRes = await sb
+        .from('attendance_sessions')
+        .update({
+          session_date: sessions[1].date,
+          period_number: Number(sessions[1].periodNumber),
+          updated_at: sessions[1].updatedAt || new Date().toISOString()
+        })
+        .eq('id', sessions[1].id)
+        .eq('teacher_id', userId);
+      if (secondRes.error) throw new Error(secondRes.error.message);
+
+      var firstRes = await sb
+        .from('attendance_sessions')
+        .update({
+          session_date: sessions[0].date,
+          period_number: Number(sessions[0].periodNumber),
+          updated_at: sessions[0].updatedAt || new Date().toISOString()
+        })
+        .eq('id', sessions[0].id)
+        .eq('teacher_id', userId);
+      if (firstRes.error) throw new Error(firstRes.error.message);
+      return;
+    }
+
+    for (var i = 0; i < sessions.length; i++) {
+      var ses = sessions[i];
+      var res = await sb
+        .from('attendance_sessions')
+        .update({
+          session_date: ses.date,
+          period_number: Number(ses.periodNumber),
+          updated_at: ses.updatedAt || new Date().toISOString()
+        })
+        .eq('id', ses.id)
+        .eq('teacher_id', userId);
+      if (res.error) throw new Error(res.error.message);
+    }
+  }
+
   async function upsertSessionWithRecords(userId, session) {
     var sb = getClient();
     var sesRes = await sb
@@ -634,6 +709,8 @@
     deleteStudent: deleteStudent,
     upsertTimetableSlot: upsertTimetableSlot,
     deleteTimetableSlot: deleteTimetableSlot,
+    updateTimetableSlotsBatch: updateTimetableSlotsBatch,
+    moveAttendanceSessionsBatch: moveAttendanceSessionsBatch,
     upsertSessionWithRecords: upsertSessionWithRecords,
     deleteSession: deleteSession,
     replaceWorkspaceData: replaceWorkspaceData,

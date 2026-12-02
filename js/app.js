@@ -46,9 +46,282 @@
     setupSubtab: 'courses',
     setupCourseId: '',
     mobileSetupDay: 1,
+    moveSlot: null,
     lastIssued: null,
     teacherList: []
   };
+
+  var suppressClickUntil = 0;
+
+  function isClickSuppressed() {
+    return Date.now() < suppressClickUntil;
+  }
+
+  function cancelMoveMode() {
+    if (!ui.moveSlot) return;
+    ui.moveSlot = null;
+    renderAll();
+  }
+
+  function startMoveMode(context, dow, periodNumber, dateISO, moveSession) {
+    ui.moveSlot = {
+      context: context || 'timetable',
+      fromDow: Number(dow),
+      fromPeriod: Number(periodNumber),
+      fromDate: dateISO || '',
+      moveSession: moveSession !== false
+    };
+    if (ui.rcOpen) {
+      ui.rcOpen = false;
+      document.body.classList.remove('is-rollcall-open');
+    }
+    if (ui.moveSlot.context === 'setup') {
+      ui.activeTab = 'setup';
+      ui.setupSubtab = 'timetable';
+      ui.mobileSetupDay = Number(dow);
+    } else {
+      ui.activeTab = 'timetable';
+      if (dateISO) {
+        ui.timetableMonday = Core.getWeekMonday(dateISO);
+        var d = Core.getDayOfWeek(dateISO);
+        if (d >= 1 && d <= 5) ui.mobileDayOfWeek = d;
+      }
+    }
+    document.querySelectorAll('.nav-pill').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.dataset.tab === ui.activeTab);
+    });
+    document.querySelectorAll('.tab-panel').forEach(function (panel) {
+      panel.classList.toggle('is-active', panel.id === 'tab-' + ui.activeTab);
+    });
+    if (ui.activeTab === 'setup') {
+      document.querySelectorAll('.subnav-btn').forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.dataset.subtab === ui.setupSubtab);
+      });
+      document.querySelectorAll('.subtab-panel').forEach(function (panel) {
+        panel.classList.toggle('is-active', panel.id === 'subtab-' + ui.setupSubtab);
+      });
+    }
+    renderAll();
+  }
+
+  async function performMoveOrSwap(fromDow, fromPeriod, toDow, toPeriod, opts) {
+    var fDow = Number(fromDow);
+    var fPer = Number(fromPeriod);
+    var tDow = Number(toDow);
+    var tPer = Number(toPeriod);
+    if (fDow === tDow && fPer === tPer) {
+      ui.moveSlot = null;
+      renderAll();
+      return;
+    }
+
+    var options = opts || {};
+    var fromDate = options.fromDate || '';
+    var toDate = options.toDate || (fromDate ? Core.addDaysISO(Core.getWeekMonday(fromDate), tDow - 1) : '');
+    var res = Core.moveOrSwapTimetableSlot(appState, fDow, fPer, tDow, tPer, {
+      moveSession: Boolean(options.moveSession && fromDate && toDate),
+      fromDate: fromDate,
+      toDate: toDate,
+      todayISO: Core.getTodayISO()
+    });
+    if (!res.changed) {
+      ui.moveSlot = null;
+      renderAll();
+      return;
+    }
+
+    var destLabel = 'วัน' + Core.THAI_DAYS[tDow] + ' คาบ ' + tPer;
+    var msg = res.swapped
+      ? ('สลับคาบเรียนกับ' + destLabel + ' แล้ว')
+      : ('ย้ายคาบเรียนไป' + destLabel + ' แล้ว');
+    if (res.movedSessions.length > 0) {
+      msg += ' (ย้ายบันทึกเช็คชื่อไปด้วยแล้ว)';
+    } else if (res.sessionSkippedReason === 'future') {
+      msg += ' (เก็บบันทึกเช็คชื่อเดิมไว้เพราะวันที่ปลายทางยังไม่ถึง)';
+    }
+
+    await runDbTask(async function () {
+      await DB.updateTimetableSlotsBatch(currentSession.userId, res.updatedSlots);
+      if (res.movedSessions.length > 0) {
+        await DB.moveAttendanceSessionsBatch(currentSession.userId, res.movedSessions);
+      }
+    }, msg);
+
+    ui.moveSlot = null;
+    if (ui.rcOpen) {
+      ui.rcOpen = false;
+      document.body.classList.remove('is-rollcall-open');
+      ui.activeTab = 'timetable';
+      document.querySelectorAll('.nav-pill').forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.dataset.tab === 'timetable');
+      });
+      document.querySelectorAll('.tab-panel').forEach(function (panel) {
+        panel.classList.toggle('is-active', panel.id === 'tab-timetable');
+      });
+    }
+    renderAll();
+  }
+
+  async function performDeleteSlot(dow, periodNumber, dateISO, alsoDeleteSession) {
+    var d = Number(dow);
+    var p = Number(periodNumber);
+    var slot = Core.getTimetableSlot(appState, d, p);
+    if (!slot) return;
+    var session = dateISO ? Core.findSession(appState, slot.courseId, dateISO, p) : null;
+    var delSes = Boolean(alsoDeleteSession && session);
+
+    var msg = delSes
+      ? ('ลบคาบเรียนและข้อมูลเช็คชื่อวันที่ ' + Core.formatThaiDateShort(dateISO) + ' แล้ว')
+      : 'ลบคาบเรียนออกจากตารางสอนแล้ว';
+
+    await runDbTask(async function () {
+      await DB.deleteTimetableSlot(currentSession.userId, d, p);
+      if (delSes) {
+        await DB.deleteSession(currentSession.userId, session.courseId, session.date, p);
+      }
+    }, msg);
+
+    Core.removeTimetableSlot(appState, d, p);
+    if (delSes) {
+      Core.deleteSession(appState, session.courseId, session.date, p);
+    }
+
+    ui.moveSlot = null;
+    if (ui.rcOpen) {
+      ui.rcOpen = false;
+      document.body.classList.remove('is-rollcall-open');
+      ui.activeTab = 'timetable';
+      document.querySelectorAll('.nav-pill').forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.dataset.tab === 'timetable');
+      });
+      document.querySelectorAll('.tab-panel').forEach(function (panel) {
+        panel.classList.toggle('is-active', panel.id === 'tab-timetable');
+      });
+    }
+    renderAll();
+  }
+
+  function bindLongPress(containerEl, selector, onTrigger) {
+    if (!containerEl) return;
+    var timer = null;
+    var activeCard = null;
+    var startX = 0;
+    var startY = 0;
+
+    function clearPress() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (activeCard) {
+        activeCard.classList.remove('is-pressing');
+        activeCard = null;
+      }
+    }
+
+    containerEl.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (ui.moveSlot) return;
+      var card = e.target.closest(selector);
+      if (!card) return;
+      activeCard = card;
+      startX = e.clientX;
+      startY = e.clientY;
+      card.classList.add('is-pressing');
+      timer = setTimeout(function () {
+        var targetCard = activeCard;
+        clearPress();
+        if (!targetCard) return;
+        suppressClickUntil = Date.now() + 500;
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (err) {}
+        }
+        onTrigger(targetCard);
+      }, 450);
+    });
+
+    containerEl.addEventListener('pointermove', function (e) {
+      if (!timer) return;
+      if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) {
+        clearPress();
+      }
+    });
+
+    containerEl.addEventListener('pointerup', clearPress);
+    containerEl.addEventListener('pointercancel', clearPress);
+    containerEl.addEventListener('pointerleave', clearPress);
+    containerEl.addEventListener('dragstart', clearPress);
+
+    containerEl.addEventListener('contextmenu', function (e) {
+      var card = e.target.closest(selector);
+      if (!card) return;
+      e.preventDefault();
+      clearPress();
+      onTrigger(card);
+    });
+  }
+
+  function bindDesktopDragDrop(tableEl, context) {
+    if (!tableEl) return;
+    var dragPayload = null;
+
+    tableEl.addEventListener('dragstart', function (e) {
+      var card = e.target.closest('.tt-slot-card[draggable="true"]');
+      if (!card) return;
+      dragPayload = {
+        fromDow: Number(card.dataset.dow),
+        fromPeriod: Number(card.dataset.period),
+        fromDate: card.dataset.date || ''
+      };
+      card.classList.add('is-move-source');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', JSON.stringify(dragPayload));
+      }
+    });
+
+    tableEl.addEventListener('dragend', function () {
+      dragPayload = null;
+      tableEl.querySelectorAll('.is-move-source, .tt-cell-drop-over').forEach(function (el) {
+        el.classList.remove('is-move-source', 'tt-cell-drop-over');
+      });
+    });
+
+    tableEl.addEventListener('dragover', function (e) {
+      if (!dragPayload) return;
+      var td = e.target.closest('td[data-dow][data-period]');
+      if (!td) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      tableEl.querySelectorAll('.tt-cell-drop-over').forEach(function (el) {
+        if (el !== td) el.classList.remove('tt-cell-drop-over');
+      });
+      td.classList.add('tt-cell-drop-over');
+    });
+
+    tableEl.addEventListener('dragleave', function (e) {
+      var td = e.target.closest('td[data-dow][data-period]');
+      if (td) td.classList.remove('tt-cell-drop-over');
+    });
+
+    tableEl.addEventListener('drop', async function (e) {
+      if (!dragPayload) return;
+      var td = e.target.closest('td[data-dow][data-period]');
+      if (!td) return;
+      e.preventDefault();
+      td.classList.remove('tt-cell-drop-over');
+      var payload = dragPayload;
+      dragPayload = null;
+      var toDow = Number(td.dataset.dow);
+      var toPeriod = Number(td.dataset.period);
+      if (payload.fromDow === toDow && payload.fromPeriod === toPeriod) return;
+      await performMoveOrSwap(payload.fromDow, payload.fromPeriod, toDow, toPeriod, {
+        moveSession: context === 'timetable' && Boolean(payload.fromDate),
+        fromDate: payload.fromDate,
+        toDate: td.dataset.date || ''
+      });
+    });
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -173,6 +446,7 @@
 
   function switchTab(tabName) {
     ui.rcOpen = false;
+    ui.moveSlot = null;
     document.body.classList.remove('is-rollcall-open');
     ui.activeTab = tabName;
     document.querySelectorAll('.nav-pill').forEach(function (btn) {
@@ -229,6 +503,21 @@
     $('timetable-week-date').value = ui.timetableMonday;
     $('week-range-label').textContent = days[0].dateShort + ' – ' + days[4].dateShort;
 
+    var moveInfo = (ui.moveSlot && ui.moveSlot.context === 'timetable') ? ui.moveSlot : null;
+    var banner = $('tt-move-banner');
+    if (banner) {
+      if (moveInfo) {
+        var srcSlot = Core.getTimetableSlot(appState, moveInfo.fromDow, moveInfo.fromPeriod);
+        var srcCourse = srcSlot ? Core.getCourseById(appState, srcSlot.courseId) : null;
+        var srcLabel = srcCourse ? (srcCourse.name + ' (' + srcCourse.classroom + ')') : 'คาบเรียน';
+        $('tt-move-banner-text').textContent =
+          'กำลังย้าย: ' + srcLabel + ' จากวัน' + Core.THAI_DAYS[moveInfo.fromDow] + ' คาบ ' + moveInfo.fromPeriod + ' — แตะช่องที่ต้องการวางหรือสลับ';
+        banner.classList.remove('is-hidden');
+      } else {
+        banner.classList.add('is-hidden');
+      }
+    }
+
     var thead = '<thead><tr><th class="tt-day-col">วัน / วันที่</th>';
     periods.forEach(function (p) {
       thead += '<th>คาบ ' + p.number + '<span class="tt-time">' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + '</span></th>';
@@ -249,14 +538,21 @@
 
       periods.forEach(function (p) {
         var access = Core.getSlotAccessState(appState, day.date, p.number, today);
+        var isMoveSource = Boolean(moveInfo && moveInfo.fromDow === day.dayOfWeek && moveInfo.fromPeriod === Number(p.number));
         if (!access.hasCourse) {
-          tbody += '<td></td>';
+          if (moveInfo) {
+            tbody += '<td data-dow="' + day.dayOfWeek + '" data-period="' + p.number + '" data-date="' + day.date + '">' +
+              '<button type="button" class="tt-drop-target" data-dow="' + day.dayOfWeek + '" data-period="' + p.number + '" data-date="' + day.date + '">วางที่นี่</button></td>';
+          } else {
+            tbody += '<td data-dow="' + day.dayOfWeek + '" data-period="' + p.number + '" data-date="' + day.date + '"></td>';
+          }
         } else {
           var course = access.course;
           var colorCls = access.statusColor === 'red'
             ? 'is-red'
             : (access.statusColor === 'green' ? 'is-green' : (access.statusColor === 'before_start' ? 'is-before-start' : 'is-future'));
           var clickCls = access.canClickOnTimetable ? 'is-clickable' : 'is-locked';
+          var moveCls = moveInfo ? (isMoveSource ? ' is-move-source' : ' is-move-target') : '';
 
           var statusText = access.statusLabel;
           if (access.session) {
@@ -264,9 +560,14 @@
             var tally = Core.calculateSessionTally(access.session.records, roster, appState.settings);
             statusText = 'เช็คแล้ว ' + tally.attended + '/' + tally.total + ' (' + tally.attendancePct.toFixed(0) + '%)';
           }
+          if (moveInfo) {
+            statusText = isMoveSource ? 'ต้นทาง (กำลังย้าย)' : 'แตะเพื่อสลับคาบ';
+          }
 
-          tbody += '<td><button type="button" class="tt-slot-card ' + colorCls + ' ' + clickCls + '" ' +
-            'data-date="' + day.date + '" data-period="' + p.number + '" data-course-id="' + escapeHtml(course.id) + '" ' +
+          tbody += '<td data-dow="' + day.dayOfWeek + '" data-period="' + p.number + '" data-date="' + day.date + '">' +
+            '<button type="button" class="tt-slot-card ' + colorCls + ' ' + clickCls + moveCls + '" ' +
+            (moveInfo ? '' : 'draggable="true" ') +
+            'data-dow="' + day.dayOfWeek + '" data-date="' + day.date + '" data-period="' + p.number + '" data-course-id="' + escapeHtml(course.id) + '" ' +
             'data-clickable="' + (access.canClickOnTimetable ? '1' : '0') + '" ' +
             'data-retro="' + (access.requiresRetroactive ? '1' : '0') + '" ' +
             'data-future="' + (access.isFuture ? '1' : '0') + '" ' +
@@ -303,6 +604,8 @@
     var listEl = $('mobile-tt-list');
     if (!pillsEl || !listEl) return;
 
+    var moveInfo = (ui.moveSlot && ui.moveSlot.context === 'timetable') ? ui.moveSlot : null;
+
     pillsEl.innerHTML = days.map(function (day) {
       var isActive = day.dayOfWeek === ui.mobileDayOfWeek;
       var isToday = day.date === today;
@@ -335,12 +638,29 @@
 
     periods.forEach(function (p) {
       var access = Core.getSlotAccessState(appState, selectedDay.date, p.number, today);
-      if (!access.hasCourse) return;
+      var isMoveSource = Boolean(moveInfo && moveInfo.fromDow === selectedDay.dayOfWeek && moveInfo.fromPeriod === Number(p.number));
+
+      if (!access.hasCourse) {
+        if (!moveInfo) return;
+        var emptyCard = '<button type="button" class="mobile-tt-card is-empty-target" ' +
+          'data-move-target="1" data-dow="' + selectedDay.dayOfWeek + '" data-date="' + selectedDay.date + '" data-period="' + p.number + '">' +
+          '<div>' +
+            '<div class="tt-course-code">คาบ ' + p.number + ' (' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + ')</div>' +
+            '<div class="tt-course-room">ช่องว่าง</div>' +
+          '</div>' +
+          '<div class="tt-slot-status" style="color:#1d4ed8;">วางที่นี่</div>' +
+          '</button>';
+        if (Number(p.number) <= lunchAfter) morningCards.push(emptyCard);
+        else afternoonCards.push(emptyCard);
+        return;
+      }
+
       var course = access.course;
       var colorCls = access.statusColor === 'red'
         ? 'is-red'
         : (access.statusColor === 'green' ? 'is-green' : (access.statusColor === 'before_start' ? 'is-before-start' : 'is-future'));
       var clickCls = access.canClickOnTimetable ? 'is-clickable' : 'is-locked';
+      var moveCls = moveInfo ? (isMoveSource ? ' is-move-source' : ' is-move-target') : '';
 
       var statusText = access.statusLabel;
       if (access.session) {
@@ -348,9 +668,13 @@
         var tally = Core.calculateSessionTally(access.session.records, roster, appState.settings);
         statusText = 'เช็คแล้ว ' + tally.attended + '/' + tally.total + ' (' + tally.attendancePct.toFixed(0) + '%)';
       }
+      if (moveInfo) {
+        statusText = isMoveSource ? 'ต้นทาง' : 'แตะสลับ';
+      }
 
-      var cardHtml = '<button type="button" class="mobile-tt-card ' + colorCls + ' ' + clickCls + '" ' +
-        'data-date="' + selectedDay.date + '" data-period="' + p.number + '" data-course-id="' + escapeHtml(course.id) + '" ' +
+      var cardHtml = '<button type="button" class="mobile-tt-card ' + colorCls + ' ' + clickCls + moveCls + '" ' +
+        'data-dow="' + selectedDay.dayOfWeek + '" data-date="' + selectedDay.date + '" data-period="' + p.number + '" data-course-id="' + escapeHtml(course.id) + '" ' +
+        'data-move-target="' + (moveInfo ? '1' : '0') + '" ' +
         'data-clickable="' + (access.canClickOnTimetable ? '1' : '0') + '" ' +
         'data-retro="' + (access.requiresRetroactive ? '1' : '0') + '" ' +
         'data-future="' + (access.isFuture ? '1' : '0') + '" ' +
@@ -898,6 +1222,21 @@
     var periods = appState.periods || [];
     var lunchAfter = Number(appState.settings.lunchAfterPeriod) || 4;
     var lunchRange = getLunchTimeLabel(periods, lunchAfter);
+    var moveInfo = (ui.moveSlot && ui.moveSlot.context === 'setup') ? ui.moveSlot : null;
+    var banner = $('setup-move-banner');
+    if (banner) {
+      if (moveInfo) {
+        var srcSlot = Core.getTimetableSlot(appState, moveInfo.fromDow, moveInfo.fromPeriod);
+        var srcCourse = srcSlot ? Core.getCourseById(appState, srcSlot.courseId) : null;
+        var srcLabel = srcCourse ? (srcCourse.name + ' (' + srcCourse.classroom + ')') : 'คาบเรียน';
+        $('setup-move-banner-text').textContent =
+          'กำลังย้าย: ' + srcLabel + ' จากวัน' + Core.THAI_DAYS[moveInfo.fromDow] + ' คาบ ' + moveInfo.fromPeriod + ' — แตะช่องที่ต้องการวางหรือสลับ';
+        banner.classList.remove('is-hidden');
+      } else {
+        banner.classList.add('is-hidden');
+      }
+    }
+
     var thead = '<thead><tr><th class="tt-day-col">วัน</th>';
     periods.forEach(function (p) {
       thead += '<th>คาบ ' + p.number + '<span class="tt-time">' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + '</span></th>';
@@ -911,16 +1250,28 @@
       periods.forEach(function (p) {
         var slot = Core.getTimetableSlot(appState, dow, p.number);
         var course = slot ? Core.getCourseById(appState, slot.courseId) : null;
+        var isMoveSource = Boolean(moveInfo && moveInfo.fromDow === dow && moveInfo.fromPeriod === Number(p.number));
         if (course) {
-          tbody += '<td><button type="button" class="tt-slot-card is-clickable" data-dow="' + dow + '" data-period="' + p.number + '">' +
+          var moveCls = moveInfo ? (isMoveSource ? ' is-move-source' : ' is-move-target') : '';
+          var subTxt = moveInfo ? (isMoveSource ? 'ต้นทาง' : 'แตะเพื่อสลับ') : 'คลิกแก้ไข · กดค้างย้าย/ลบ';
+          tbody += '<td data-dow="' + dow + '" data-period="' + p.number + '">' +
+            '<button type="button" class="tt-slot-card is-clickable' + moveCls + '" ' +
+            (moveInfo ? '' : 'draggable="true" ') +
+            'data-has-course="1" data-dow="' + dow + '" data-period="' + p.number + '">' +
             '<div class="tt-course-code">' + escapeHtml(course.code) + ' · ' + escapeHtml(course.classroom) + '</div>' +
             '<div class="tt-course-name">' + escapeHtml(course.name) + '</div>' +
-            '<div class="tt-slot-status" style="color:var(--text-muted);">คลิกเพื่อแก้ไข</div>' +
+            '<div class="tt-slot-status" style="color:var(--text-muted);">' + escapeHtml(subTxt) + '</div>' +
           '</button></td>';
         } else {
-          tbody += '<td><button type="button" class="tt-slot-card is-future is-clickable" data-dow="' + dow + '" data-period="' + p.number + '">' +
-            '<div class="tt-course-room" style="margin:auto;">+ กำหนดวิชา</div>' +
-          '</button></td>';
+          if (moveInfo) {
+            tbody += '<td data-dow="' + dow + '" data-period="' + p.number + '">' +
+              '<button type="button" class="tt-drop-target" data-dow="' + dow + '" data-period="' + p.number + '">วางที่นี่</button></td>';
+          } else {
+            tbody += '<td data-dow="' + dow + '" data-period="' + p.number + '">' +
+              '<button type="button" class="tt-slot-card is-future is-clickable" data-has-course="0" data-dow="' + dow + '" data-period="' + p.number + '">' +
+              '<div class="tt-course-room" style="margin:auto;">+ กำหนดวิชา</div>' +
+            '</button></td>';
+          }
         }
         if (Number(p.number) === lunchAfter && dow === 1) {
           tbody += '<td class="tt-lunch-col" rowspan="5">พักกลางวัน ' + escapeHtml(lunchRange) + '</td>';
@@ -938,6 +1289,8 @@
     var listEl = $('mobile-setup-tt-list');
     if (!pillsEl || !listEl) return;
 
+    var moveInfo = (ui.moveSlot && ui.moveSlot.context === 'setup') ? ui.moveSlot : null;
+
     var pillsHtml = '';
     for (var d = 1; d <= 5; d++) {
       var active = d === ui.mobileSetupDay ? ' is-active' : '';
@@ -954,21 +1307,26 @@
     periods.forEach(function (p) {
       var slot = Core.getTimetableSlot(appState, ui.mobileSetupDay, p.number);
       var course = slot ? Core.getCourseById(appState, slot.courseId) : null;
+      var isMoveSource = Boolean(moveInfo && moveInfo.fromDow === ui.mobileSetupDay && moveInfo.fromPeriod === Number(p.number));
       if (course) {
-        listHtml += '<button type="button" class="mobile-tt-card is-clickable" data-dow="' + ui.mobileSetupDay + '" data-period="' + p.number + '">' +
+        var moveCls = moveInfo ? (isMoveSource ? ' is-move-source' : ' is-move-target') : '';
+        var subLabel = moveInfo ? (isMoveSource ? 'ต้นทาง' : 'แตะสลับ') : 'แก้ไข';
+        listHtml += '<button type="button" class="mobile-tt-card is-clickable' + moveCls + '" data-has-course="1" data-dow="' + ui.mobileSetupDay + '" data-period="' + p.number + '">' +
           '<div>' +
             '<div class="tt-course-code">คาบ ' + p.number + ' (' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + ')</div>' +
             '<div class="tt-course-name">' + escapeHtml(course.code + ' ' + course.name + ' (' + course.classroom + ')') + '</div>' +
           '</div>' +
-          '<div class="tt-slot-status" style="color:var(--text-muted);">แก้ไข</div>' +
+          '<div class="tt-slot-status" style="color:var(--text-muted);">' + escapeHtml(subLabel) + '</div>' +
         '</button>';
       } else {
-        listHtml += '<button type="button" class="mobile-tt-card is-future is-clickable" data-dow="' + ui.mobileSetupDay + '" data-period="' + p.number + '">' +
+        var emptyCls = moveInfo ? ' is-empty-target' : ' is-future is-clickable';
+        var emptyLabel = moveInfo ? 'วางที่นี่' : '+ กำหนด';
+        listHtml += '<button type="button" class="mobile-tt-card' + emptyCls + '" data-has-course="0" data-dow="' + ui.mobileSetupDay + '" data-period="' + p.number + '">' +
           '<div>' +
             '<div class="tt-course-code">คาบ ' + p.number + ' (' + escapeHtml(p.start) + '-' + escapeHtml(p.end) + ')</div>' +
             '<div class="tt-course-room">ว่าง</div>' +
           '</div>' +
-          '<div class="tt-slot-status" style="color:var(--accent);">+ กำหนด</div>' +
+          '<div class="tt-slot-status" style="color:' + (moveInfo ? '#1d4ed8' : 'var(--accent)') + ';">' + emptyLabel + '</div>' +
         '</button>';
       }
       if (hasAfterLunch && Number(p.number) === lunchAfter) {
@@ -1089,6 +1447,157 @@
     });
   }
 
+  function openSlotQuickActionModal(dayOfWeek, periodNumber, dateISO, context) {
+    var dow = Number(dayOfWeek);
+    var period = Number(periodNumber);
+    var slot = Core.getTimetableSlot(appState, dow, period);
+    if (!slot) return;
+    var course = Core.getCourseById(appState, slot.courseId);
+    if (!course) return;
+
+    var periods = appState.periods || [];
+    var curP = periods.find(function (p) { return Number(p.number) === period; });
+    var timeLabel = curP ? (curP.start + '-' + curP.end) : '';
+    var session = dateISO ? Core.findSession(appState, course.id, dateISO, period) : null;
+    var sessionTagHtml = '';
+    if (session) {
+      var roster = Core.getCourseStudents(appState, course.id);
+      var tally = Core.calculateSessionTally(session.records, roster, appState.settings);
+      sessionTagHtml = '<div class="slot-action-session-tag">เช็คชื่อวันที่ ' + escapeHtml(Core.formatThaiDateShort(dateISO)) + ' แล้ว (' + tally.attended + '/' + tally.total + ' คน)</div>';
+    }
+
+    var dayOpts = '';
+    for (var d = 1; d <= 5; d++) {
+      dayOpts += '<option value="' + d + '"' + (d === dow ? ' selected' : '') + '>วัน' + escapeHtml(Core.THAI_DAYS[d]) + '</option>';
+    }
+    var periodOpts = periods.map(function (p) {
+      return '<option value="' + p.number + '"' + (Number(p.number) === period ? ' selected' : '') + '>คาบ ' + p.number + ' (' + escapeHtml(p.start + '-' + p.end) + ')</option>';
+    }).join('');
+
+    var courseTitle = (course.code ? course.code + ' ' : '') + course.name + ' (' + course.classroom + ')';
+
+    openModal('ย้าย / ลบคาบเรียน',
+      '<div class="form-stack">' +
+        '<div class="slot-action-summary">' +
+          '<div class="slot-action-title">' + escapeHtml(courseTitle) + '</div>' +
+          '<div class="slot-action-meta">วัน' + escapeHtml(Core.THAI_DAYS[dow]) + ' คาบที่ ' + period + (timeLabel ? (' (' + escapeHtml(timeLabel) + ')') : '') + (dateISO ? (' · ' + escapeHtml(Core.formatThaiDateShort(dateISO))) : '') + '</div>' +
+          sessionTagHtml +
+        '</div>' +
+
+        '<form id="slot-move-form" class="form-stack">' +
+          '<button type="button" id="btn-pick-move-on-grid" class="btn btn-secondary btn-block">แตะเลือกช่องปลายทางบนตาราง</button>' +
+          '<div class="form-row-2">' +
+            '<div class="field"><label for="move-to-dow">ย้ายไปวัน</label><select id="move-to-dow" class="input">' + dayOpts + '</select></div>' +
+            '<div class="field"><label for="move-to-period">คาบที่</label><select id="move-to-period" class="input">' + periodOpts + '</select></div>' +
+          '</div>' +
+          '<div id="move-dest-preview" class="start-date-preview"></div>' +
+          (session
+            ? '<div id="move-session-wrap" class="roster-auto-box">' +
+                '<label class="checkbox-label"><input type="checkbox" id="move-also-session" checked><span id="move-also-session-label">ย้ายบันทึกเช็คชื่อวันที่ ' + escapeHtml(Core.formatThaiDateShort(dateISO)) + ' ไปคาบใหม่ด้วย (ข้อมูล นร. ไม่หาย)</span></label>' +
+              '</div>'
+            : '') +
+          '<div class="form-actions"><button type="submit" class="btn btn-primary" id="btn-confirm-move-slot">ย้ายคาบเรียน</button></div>' +
+        '</form>' +
+
+        '<div class="slot-action-divider"></div>' +
+
+        '<div class="slot-action-danger">' +
+          '<div class="slot-action-danger-title">ลบคาบเรียนนี้</div>' +
+          (session
+            ? '<label class="checkbox-label"><input type="checkbox" id="delete-slot-also-session" checked><span>ลบข้อมูลเช็คชื่อวันที่ ' + escapeHtml(Core.formatThaiDateShort(dateISO)) + ' ที่เช็คไปแล้วด้วย</span></label>'
+            : '<div class="retro-item-sub">ลบคาบนี้ออกจากตารางสอนประจำสัปดาห์ (ประวัติเช็คชื่อวันอื่นยังคงอยู่ในสรุปเวลาเรียน)</div>') +
+          '<button type="button" id="btn-confirm-delete-slot" class="btn btn-danger-solid btn-block">' +
+            (session ? ('ลบคาบเรียน + ข้อมูลเช็คชื่อวันที่ ' + escapeHtml(Core.formatThaiDateShort(dateISO))) : 'ลบคาบนี้ออกจากตารางสอน') +
+          '</button>' +
+        '</div>' +
+      '</div>'
+    );
+
+    var dowSel = $('move-to-dow');
+    var perSel = $('move-to-period');
+    var destPreview = $('move-dest-preview');
+    var moveBtn = $('btn-confirm-move-slot');
+    var moveSesCheckbox = $('move-also-session');
+    var moveSesLabel = $('move-also-session-label');
+
+    function updateMovePreview() {
+      var tDow = Number(dowSel.value);
+      var tPer = Number(perSel.value);
+      if (tDow === dow && tPer === period) {
+        destPreview.textContent = 'เลือกวันหรือคาบปลายทางที่ต่างจากเดิมเพื่อย้าย';
+        moveBtn.disabled = true;
+        moveBtn.textContent = 'ย้ายคาบเรียน';
+        return;
+      }
+      moveBtn.disabled = false;
+      var destSlot = Core.getTimetableSlot(appState, tDow, tPer);
+      var destCourse = destSlot ? Core.getCourseById(appState, destSlot.courseId) : null;
+      if (destCourse) {
+        destPreview.textContent = 'ปลายทางมีวิชา ' + destCourse.name + ' (' + destCourse.classroom + ') อยู่ — ระบบจะสลับที่กัน';
+        moveBtn.textContent = 'สลับคาบเรียน';
+      } else {
+        destPreview.textContent = 'ช่องปลายทางว่าง — ย้ายไปวัน' + Core.THAI_DAYS[tDow] + ' คาบที่ ' + tPer + ' ได้เลย';
+        moveBtn.textContent = 'ย้ายคาบเรียน';
+      }
+
+      if (session && moveSesCheckbox && moveSesLabel) {
+        var targetDate = Core.addDaysISO(Core.getWeekMonday(dateISO), tDow - 1);
+        var today = Core.getTodayISO();
+        if (targetDate > today) {
+          moveSesCheckbox.checked = false;
+          moveSesCheckbox.disabled = true;
+          moveSesLabel.textContent = 'วันที่ปลายทาง (' + Core.formatThaiDateShort(targetDate) + ') ยังไม่ถึง จึงย้ายเฉพาะตารางสอนและเก็บบันทึกเช็คชื่อเดิมไว้';
+        } else {
+          moveSesCheckbox.disabled = false;
+          moveSesLabel.textContent = 'ย้ายบันทึกเช็คชื่อวันที่ ' + Core.formatThaiDateShort(dateISO) + ' ไปยังวัน' + Core.THAI_DAYS[tDow] + 'ที่ ' + Core.formatThaiDateShort(targetDate) + ' คาบ ' + tPer + ' ด้วย';
+        }
+      }
+    }
+
+    dowSel.addEventListener('change', updateMovePreview);
+    perSel.addEventListener('change', updateMovePreview);
+    updateMovePreview();
+
+    $('btn-pick-move-on-grid').addEventListener('click', function () {
+      var moveSesFlag = moveSesCheckbox ? moveSesCheckbox.checked : true;
+      closeModal();
+      startMoveMode(context || 'timetable', dow, period, dateISO || '', moveSesFlag);
+    });
+
+    $('slot-move-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var tDow = Number(dowSel.value);
+      var tPer = Number(perSel.value);
+      if (tDow === dow && tPer === period) return;
+      var moveSesFlag = Boolean(session && moveSesCheckbox && moveSesCheckbox.checked);
+      closeModal();
+      await performMoveOrSwap(dow, period, tDow, tPer, {
+        moveSession: moveSesFlag,
+        fromDate: dateISO || ''
+      });
+    });
+
+    var delSesChk = $('delete-slot-also-session');
+    var delBtn = $('btn-confirm-delete-slot');
+    if (delSesChk && delBtn) {
+      delSesChk.addEventListener('change', function () {
+        delBtn.textContent = delSesChk.checked
+          ? ('ลบคาบเรียน + ข้อมูลเช็คชื่อวันที่ ' + Core.formatThaiDateShort(dateISO))
+          : 'ลบเฉพาะช่องออกจากตารางสอน (เก็บประวัติเช็คชื่อเดิม)';
+      });
+    }
+
+    delBtn.addEventListener('click', async function () {
+      var alsoDelSes = Boolean(session && delSesChk && delSesChk.checked);
+      var confirmText = alsoDelSes
+        ? ('ยืนยันลบคาบ ' + courseTitle + ' (วัน' + Core.THAI_DAYS[dow] + ' คาบ ' + period + ') พร้อมลบข้อมูลเช็คชื่อวันที่ ' + Core.formatThaiDateShort(dateISO) + ' ใช่หรือไม่?')
+        : ('ยืนยันลบคาบ ' + courseTitle + ' (วัน' + Core.THAI_DAYS[dow] + ' คาบ ' + period + ') ออกจากตารางสอนใช่หรือไม่?');
+      if (!confirm(confirmText)) return;
+      closeModal();
+      await performDeleteSlot(dow, period, dateISO || '', alsoDelSes);
+    });
+  }
+
   function openTimetableSlotModal(dayOfWeek, periodNumber) {
     var courses = appState.courses || [];
     var groups = getSchoolClassroomGroups();
@@ -1149,9 +1658,18 @@
             '</div>'
           : '') +
         '<div class="field"><label for="tt-slot-note">หมายเหตุประจำคาบ (ถ้ามี)</label><input type="text" id="tt-slot-note" class="input" value="' + escapeHtml(currentSlot ? currentSlot.note : '') + '"></div>' +
-        '<div class="form-actions"><button type="submit" class="btn btn-primary" id="tt-slot-submit-btn">' + (defaultMode === 'new_room' ? 'สร้างวิชา + ดึงชื่อ นร. และจัดลงคาบ' : 'บันทึก') + '</button></div>' +
+        '<div class="form-actions">' +
+          (currentSlot ? '<button type="button" class="btn btn-secondary" id="btn-tt-modal-move-delete">ย้าย / ลบคาบนี้</button>' : '') +
+          '<button type="submit" class="btn btn-primary" id="tt-slot-submit-btn">' + (defaultMode === 'new_room' ? 'สร้างวิชา + ดึงชื่อ นร. และจัดลงคาบ' : 'บันทึก') + '</button>' +
+        '</div>' +
       '</form>'
     );
+
+    if ($('btn-tt-modal-move-delete')) {
+      $('btn-tt-modal-move-delete').addEventListener('click', function () {
+        openSlotQuickActionModal(dayOfWeek, periodNumber, '', 'setup');
+      });
+    }
 
     var activeMode = defaultMode;
     var modeBtns = document.querySelectorAll('.modal-mode-btn');
@@ -1596,7 +2114,23 @@
       }
     });
 
-    $('timetable-table').addEventListener('click', function (e) {
+    $('btn-cancel-move').addEventListener('click', cancelMoveMode);
+    $('btn-cancel-setup-move').addEventListener('click', cancelMoveMode);
+
+    $('timetable-table').addEventListener('click', async function (e) {
+      if (isClickSuppressed()) return;
+      var moveInfo = (ui.moveSlot && ui.moveSlot.context === 'timetable') ? ui.moveSlot : null;
+      if (moveInfo) {
+        var targetEl = e.target.closest('.tt-drop-target, .tt-slot-card');
+        if (!targetEl) return;
+        await performMoveOrSwap(moveInfo.fromDow, moveInfo.fromPeriod, Number(targetEl.dataset.dow), Number(targetEl.dataset.period), {
+          moveSession: moveInfo.moveSession,
+          fromDate: moveInfo.fromDate,
+          toDate: targetEl.dataset.date || ''
+        });
+        return;
+      }
+
       var card = e.target.closest('.tt-slot-card');
       if (!card) return;
       if (card.dataset.clickable !== '1') {
@@ -1613,6 +2147,11 @@
       openRollCall(card.dataset.courseId, card.dataset.date, Number(card.dataset.period), 'today', 'timetable');
     });
 
+    bindLongPress($('timetable-table'), '.tt-slot-card', function (card) {
+      openSlotQuickActionModal(Number(card.dataset.dow), Number(card.dataset.period), card.dataset.date || '', 'timetable');
+    });
+    bindDesktopDragDrop($('timetable-table'), 'timetable');
+
     document.querySelectorAll('.btn-start-date').forEach(function (btn) {
       btn.addEventListener('click', openStartDateModal);
     });
@@ -1620,6 +2159,15 @@
     // Roll Call View
     $('btn-rc-back').addEventListener('click', function () {
       switchTab(ui.rcReturnTab || 'timetable');
+    });
+    $('btn-rc-manage-slot').addEventListener('click', function () {
+      var dow = Core.getDayOfWeek(ui.rcDate);
+      var slot = Core.getTimetableSlot(appState, dow, ui.rcPeriod);
+      if (!slot) {
+        showToast('ไม่พบคาบเรียนนี้ในตารางสอนประจำสัปดาห์');
+        return;
+      }
+      openSlotQuickActionModal(dow, ui.rcPeriod, ui.rcDate, 'timetable');
     });
     $('rc-topic').addEventListener('input', function (e) { ui.rcTopic = e.target.value; });
     $('rc-retro-reason').addEventListener('input', function (e) { ui.rcRetroReason = e.target.value; });
@@ -1781,21 +2329,47 @@
       btn.addEventListener('click', function () { switchSetupSubtab(btn.dataset.subtab); });
     });
 
-    $('setup-timetable-table').addEventListener('click', function (e) {
+    $('setup-timetable-table').addEventListener('click', async function (e) {
+      if (isClickSuppressed()) return;
+      var moveInfo = (ui.moveSlot && ui.moveSlot.context === 'setup') ? ui.moveSlot : null;
+      if (moveInfo) {
+        var targetEl = e.target.closest('.tt-drop-target, .tt-slot-card');
+        if (!targetEl) return;
+        await performMoveOrSwap(moveInfo.fromDow, moveInfo.fromPeriod, Number(targetEl.dataset.dow), Number(targetEl.dataset.period), {
+          moveSession: false
+        });
+        return;
+      }
       var btn = e.target.closest('.tt-slot-card');
       if (!btn) return;
       openTimetableSlotModal(Number(btn.dataset.dow), Number(btn.dataset.period));
     });
+    bindLongPress($('setup-timetable-table'), '.tt-slot-card[data-has-course="1"]', function (card) {
+      openSlotQuickActionModal(Number(card.dataset.dow), Number(card.dataset.period), '', 'setup');
+    });
+    bindDesktopDragDrop($('setup-timetable-table'), 'setup');
+
     $('mobile-setup-day-pills').addEventListener('click', function (e) {
       var btn = e.target.closest('.mobile-day-pill');
       if (!btn) return;
       ui.mobileSetupDay = Number(btn.dataset.dow) || 1;
       renderSetup();
     });
-    $('mobile-setup-tt-list').addEventListener('click', function (e) {
+    $('mobile-setup-tt-list').addEventListener('click', async function (e) {
+      if (isClickSuppressed()) return;
+      var moveInfo = (ui.moveSlot && ui.moveSlot.context === 'setup') ? ui.moveSlot : null;
       var btn = e.target.closest('.mobile-tt-card');
       if (!btn) return;
+      if (moveInfo) {
+        await performMoveOrSwap(moveInfo.fromDow, moveInfo.fromPeriod, Number(btn.dataset.dow), Number(btn.dataset.period), {
+          moveSession: false
+        });
+        return;
+      }
       openTimetableSlotModal(Number(btn.dataset.dow), Number(btn.dataset.period));
+    });
+    bindLongPress($('mobile-setup-tt-list'), '.mobile-tt-card[data-has-course="1"]', function (card) {
+      openSlotQuickActionModal(Number(card.dataset.dow), Number(card.dataset.period), '', 'setup');
     });
 
     $('btn-add-course').addEventListener('click', function () { openCourseModal(null); });
@@ -2029,9 +2603,19 @@
       ui.mobileShowFullGrid = !ui.mobileShowFullGrid;
       renderTimetable();
     });
-    $('mobile-tt-list').addEventListener('click', function (e) {
+    $('mobile-tt-list').addEventListener('click', async function (e) {
+      if (isClickSuppressed()) return;
       var card = e.target.closest('.mobile-tt-card');
       if (!card) return;
+      var moveInfo = (ui.moveSlot && ui.moveSlot.context === 'timetable') ? ui.moveSlot : null;
+      if (moveInfo) {
+        await performMoveOrSwap(moveInfo.fromDow, moveInfo.fromPeriod, Number(card.dataset.dow), Number(card.dataset.period), {
+          moveSession: moveInfo.moveSession,
+          fromDate: moveInfo.fromDate,
+          toDate: card.dataset.date || ''
+        });
+        return;
+      }
       if (card.dataset.clickable !== '1') {
         if (card.dataset.beforeStart === '1') {
           var sd = Core.getAttendanceStartDate(appState);
@@ -2044,6 +2628,9 @@
         return;
       }
       openRollCall(card.dataset.courseId, card.dataset.date, Number(card.dataset.period), 'today', 'timetable');
+    });
+    bindLongPress($('mobile-tt-list'), '.mobile-tt-card:not(.is-empty-target)', function (card) {
+      openSlotQuickActionModal(Number(card.dataset.dow), Number(card.dataset.period), card.dataset.date || '', 'timetable');
     });
 
     // PWA Install buttons

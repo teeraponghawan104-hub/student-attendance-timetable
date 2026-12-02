@@ -238,6 +238,102 @@
     });
   }
 
+  function moveOrSwapTimetableSlot(state, fromDow, fromPeriod, toDow, toPeriod, options) {
+    var fDow = Number(fromDow);
+    var fPer = Number(fromPeriod);
+    var tDow = Number(toDow);
+    var tPer = Number(toPeriod);
+    var opts = options || {};
+
+    if (fDow === tDow && fPer === tPer) {
+      return { changed: false, swapped: false, updatedSlots: [], movedSessions: [], sessionSkippedReason: '' };
+    }
+
+    var sourceSlot = getTimetableSlot(state, fDow, fPer);
+    if (!sourceSlot) {
+      return { changed: false, swapped: false, updatedSlots: [], movedSessions: [], sessionSkippedReason: '' };
+    }
+
+    var targetSlot = getTimetableSlot(state, tDow, tPer);
+    var sourceCourseId = sourceSlot.courseId;
+    var targetCourseId = targetSlot ? targetSlot.courseId : null;
+    var swapped = false;
+    var updatedSlots = [];
+
+    if (targetSlot) {
+      swapped = true;
+      var tmpCourse = sourceSlot.courseId;
+      var tmpNote = sourceSlot.note;
+      sourceSlot.courseId = targetSlot.courseId;
+      sourceSlot.note = targetSlot.note;
+      targetSlot.courseId = tmpCourse;
+      targetSlot.note = tmpNote;
+      updatedSlots = [sourceSlot, targetSlot];
+    } else {
+      sourceSlot.dayOfWeek = tDow;
+      sourceSlot.periodNumber = tPer;
+      updatedSlots = [sourceSlot];
+    }
+
+    var movedSessions = [];
+    var sessionSkippedReason = '';
+    if (opts.moveSession && opts.fromDate && opts.toDate) {
+      var today = opts.todayISO || getTodayISO();
+      // Look up BOTH sessions BEFORE mutating either, so swapping two periods of the same course never re-matches
+      var srcSes = findSession(state, sourceCourseId, opts.fromDate, fPer);
+      var tgtSes = (swapped && targetCourseId)
+        ? findSession(state, targetCourseId, opts.toDate, tPer)
+        : null;
+
+      var canMoveSrc = false;
+      var canMoveTgt = false;
+
+      if (srcSes) {
+        if (opts.toDate > today) {
+          sessionSkippedReason = 'future';
+        } else {
+          var existingAtDest = findSession(state, sourceCourseId, opts.toDate, tPer);
+          var destIsSwappedTgt = Boolean(tgtSes && existingAtDest && existingAtDest.id === tgtSes.id && opts.fromDate <= today);
+          if (existingAtDest && existingAtDest.id !== srcSes.id && !destIsSwappedTgt) {
+            sessionSkippedReason = 'collision';
+          } else {
+            canMoveSrc = true;
+          }
+        }
+      }
+
+      if (tgtSes && opts.fromDate <= today) {
+        var existingAtSrc = findSession(state, targetCourseId, opts.fromDate, fPer);
+        var srcIsSwappedSrc = Boolean(srcSes && existingAtSrc && existingAtSrc.id === srcSes.id && canMoveSrc);
+        if (!existingAtSrc || existingAtSrc.id === tgtSes.id || srcIsSwappedSrc) {
+          canMoveTgt = true;
+        }
+      }
+
+      var nowIso = new Date().toISOString();
+      if (canMoveSrc && srcSes) {
+        srcSes.date = opts.toDate;
+        srcSes.periodNumber = tPer;
+        srcSes.updatedAt = nowIso;
+        movedSessions.push(srcSes);
+      }
+      if (canMoveTgt && tgtSes) {
+        tgtSes.date = opts.fromDate;
+        tgtSes.periodNumber = fPer;
+        tgtSes.updatedAt = nowIso;
+        movedSessions.push(tgtSes);
+      }
+    }
+
+    return {
+      changed: true,
+      swapped: swapped,
+      updatedSlots: updatedSlots,
+      movedSessions: movedSessions,
+      sessionSkippedReason: sessionSkippedReason
+    };
+  }
+
   function findSession(state, courseId, date, periodNumber) {
     return (state.sessions || []).find(function (s) {
       return s.courseId === courseId && s.date === date && Number(s.periodNumber) === Number(periodNumber);
@@ -798,6 +894,7 @@
     getTimetableSlot: getTimetableSlot,
     upsertTimetableSlot: upsertTimetableSlot,
     removeTimetableSlot: removeTimetableSlot,
+    moveOrSwapTimetableSlot: moveOrSwapTimetableSlot,
     findSession: findSession,
     upsertSession: upsertSession,
     deleteSession: deleteSession,

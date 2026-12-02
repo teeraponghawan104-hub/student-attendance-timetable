@@ -155,8 +155,13 @@
           <div class="legend-row">
             <span class="legend-item"><span class="dot dot-red"></span>ยังไม่เช็คชื่อ</span>
             <span class="legend-item"><span class="dot dot-green"></span>เช็คชื่อแล้ว</span>
-            <span class="legend-note">กดเช็คได้เฉพาะคาบของวันนี้ · วันอื่นให้ใช้เมนูเช็คชื่อย้อนหลัง</span>
+            <span class="legend-note">กดเช็คได้เฉพาะคาบของวันนี้ · กดค้างที่คาบเพื่อย้ายหรือลบคาบ</span>
           </div>
+        </div>
+
+        <div id="tt-move-banner" class="move-banner is-hidden no-print">
+          <span id="tt-move-banner-text" class="move-banner-text"></span>
+          <button type="button" id="btn-cancel-move" class="btn btn-sm btn-secondary">ยกเลิก</button>
         </div>
 
         <!-- Mobile Day View for Timetable -->
@@ -170,6 +175,7 @@
               </button>
               <button type="button" id="btn-mobile-full-grid" class="btn btn-ghost btn-sm">ดูตารางเต็ม</button>
             </div>
+            <div class="mobile-tt-tip">กดค้างที่คาบเรียนเพื่อย้ายหรือลบคาบ</div>
           </div>
           <div id="mobile-tt-list" class="mobile-tt-list"></div>
         </div>
@@ -214,6 +220,7 @@
               <div id="rc-tally-bar" class="tally-inline"></div>
             </div>
             <div class="toolbar-group">
+              <button type="button" id="btn-rc-manage-slot" class="btn btn-secondary btn-sm">ย้าย / ลบคาบ</button>
               <button type="button" id="btn-delete-session" class="btn btn-danger-outline btn-sm is-hidden">ลบข้อมูลคาบนี้</button>
               <button type="button" id="btn-save-rollcall" class="btn btn-primary">บันทึกการเช็คชื่อ</button>
             </div>
@@ -374,8 +381,12 @@
             <div class="section-head">
               <div>
                 <h2 class="section-title">กำหนดช่องตารางสอนรายสัปดาห์</h2>
-                <p class="section-desc">คลิกที่ช่องวันและคาบเรียนเพื่อเพิ่ม เปลี่ยน หรือลบรายวิชา</p>
+                <p class="section-desc">คลิกที่ช่องเพื่อกำหนดวิชา · กดค้างหรือลากวางเพื่อย้าย/สลับคาบ หรือลบคาบ</p>
               </div>
+            </div>
+            <div id="setup-move-banner" class="move-banner is-hidden">
+              <span id="setup-move-banner-text" class="move-banner-text"></span>
+              <button type="button" id="btn-cancel-setup-move" class="btn btn-sm btn-secondary">ยกเลิก</button>
             </div>
             <div id="mobile-setup-tt-wrap" class="mobile-setup-tt-wrap">
               <div id="mobile-setup-day-pills" class="mobile-setup-day-pills"></div>
