@@ -1,4 +1,4 @@
-const CACHE_NAME = 'attendance-app-shell-v7';
+const CACHE_NAME = 'attendance-app-shell-v8';
 
 const PRECACHE_URLS = [
   './',

@@ -313,6 +313,7 @@
         return sb
           .from('school_roster_students')
           .select('classroom, student_no, student_code, full_name')
+          .eq('is_active', true)
           .order('classroom', { ascending: true })
           .order('student_no', { ascending: true });
       });
